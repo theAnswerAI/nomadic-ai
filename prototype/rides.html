@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Rides (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <section class="section reveal d1" style="margin-top:4px">
+    <div class="seg" id="mode" role="tablist" aria-label="Who books and pays">
+      <button class="active" data-mode="master" role="tab" aria-selected="true">Tour account<small>TM books and pays</small></button>
+      <button data-mode="individual" role="tab" aria-selected="false">Crew's own app<small>Each person books and pays</small></button>
+    </div>
+    <p class="body-pale mt12" id="modeExplain" style="padding:0 6px"></p>
+  </section>
+
+  <section class="section reveal d2" id="venueNote"></section>
+
+  <section class="section reveal d3">
+    <div class="section-head"><h2 class="h2">From the day sheet</h2><span class="sub">Sat Dec 12</span></div>
+    <div id="rides"></div>
+  </section>
+
+  <section class="section" id="totals"></section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/venues-data.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { esc, icon } = NA;
+  const P = SAMPLE.personById;
+  NA.topbar({ title: 'Rides', meta: 'St. Louis · tied to lobby calls', back: 'index.html?day=dec12' });
+  NA.tabbar('rides');
+
+  /* Real, sourced drop-off rule pulled from venue intel */
+  const ec = NOMADIC_VENUES.find((v) => v.id === 'enterprise-center');
+  const closure = ec.rideshare_dropoff;
+  document.getElementById('venueNote').innerHTML = `<div class="warn"><strong>Drop-off rule from venue intel:</strong> “${esc(closure[0].text)}”. ${esc(closure[1].text)}
+    <a href="venue.html?v=enterprise-center&day=dec12" style="color:var(--steel);display:inline-block;margin-top:4px">Source: enterprisecenter.com/directions</a></div>`;
+
+  let mode = 'master';
+  const booked = new Set(['r1']);
+  const sent = new Set(['r1:p03', 'r1:p05']);
+
+  const deeplink = (r) => r.provider === 'Uber'
+    ? `https://m.uber.com/ul/?action=setPickup&pickup[formatted_address]=${encodeURIComponent(r.from)}&dropoff[formatted_address]=${encodeURIComponent(r.to)}`
+    : `lyft://ridetype?id=lyft&pickup[latitude]=…&pickup[longitude]=…&destination[latitude]=…&destination[longitude]=…`;
+
+  function render() {
+    document.querySelectorAll('#mode button').forEach((b) => { b.classList.toggle('active', b.dataset.mode === mode); b.setAttribute('aria-selected', b.dataset.mode === mode); });
+    document.getElementById('modeExplain').innerHTML = mode === 'master'
+      ? 'Every ride goes on the tour\'s Uber or Lyft business account. You book for the party, billing is central, and each ride\'s cost is tracked against the day. <span style="color:var(--gold)">Needs Uber/Lyft business partner approval.</span>'
+      : 'Send each person a ride link with pickup and destination already filled in. They open it in their own Uber or Lyft app, then book and pay. No partner approval needed, so this can ship first.';
+
+    document.getElementById('rides').innerHTML = SAMPLE.rides.map((r) => {
+      const head = `<div class="row" style="align-items:flex-start">
+          <div class="num" style="font-size:24px;line-height:1;color:var(--steel);min-width:66px">${r.t}</div>
+          <div class="grow"><div class="h3">${esc(r.label)}</div>
+            <div class="t-sub mt8">${esc(r.from)}<br>→ ${esc(r.to)}</div>
+            ${r.note ? `<div class="chips mt8"><span class="chip slate">${esc(r.note)}</span></div>` : ''}
+          </div></div>`;
+      if (mode === 'master') {
+        const isB = booked.has(r.id);
+        return `<article class="card card-pad">${head}
+          <div class="row mt12" style="justify-content:space-between">
+            <div class="t-sub">${r.riders.length} riders · ${r.provider} for Business · est <b style="color:var(--off-white);font-weight:500">$${r.est}</b> <span class="sample-tag">sample</span></div>
+          </div>
+          <div class="chips mt8">${r.riders.map((id) => `<span class="chip">${P(id).party_number} ${esc(P(id).name.split(' ')[0])}</span>`).join('')}</div>
+          <button class="btn btn-sm ${isB ? 'btn-ghost' : 'btn-primary'} btn-block mt12" data-book="${r.id}" aria-pressed="${isB}">
+            ${isB ? icon('check', 14) + ' Requested on tour account' : 'Request on tour account'}</button>
+        </article>`;
+      }
+      return `<article class="card card-pad">${head}
+        <div class="mt12">${r.riders.map((id) => {
+          const k = `${r.id}:${id}`, s = sent.has(k);
+          return `<div class="row" style="padding:7px 0;border-top:1px solid var(--navy-border)">
+            <span class="badge-num" style="width:32px;height:32px;font-size:10.5px">${P(id).party_number}</span>
+            <span class="grow"><span class="t-main" style="font-size:13px">${esc(P(id).name)}</span><span class="t-sub" style="display:block">${esc(P(id).role)}</span></span>
+            <button class="btn btn-sm ${s ? 'btn-ghost' : 'btn-slate'}" data-send="${k}">${s ? icon('check', 13) + ' Sent' : icon('send', 13) + ' Send link'}</button>
+          </div>`;
+        }).join('')}</div>
+        <div class="deeplink" aria-label="Link preview">${r.provider} link preview: ${esc(deeplink(r))}</div>
+      </article>`;
+    }).join('<div style="height:10px"></div>');
+
+    const totalBooked = SAMPLE.rides.filter((r) => booked.has(r.id)).reduce((a, r) => a + r.est, 0);
+    const totalAll = SAMPLE.rides.reduce((a, r) => a + r.est, 0);
+    document.getElementById('totals').innerHTML = mode === 'master'
+      ? `<div class="card card-pad"><div class="row" style="justify-content:space-between">
+          <div><div class="h3">Day's ride spend</div><div class="t-sub">Requested ${booked.size} of ${SAMPLE.rides.length} · tracked per ride</div></div>
+          <div class="right"><div class="num" style="font-size:22px;color:var(--steel)">$${totalBooked}</div><div class="t-sub">of $${totalAll} est., sample</div></div></div></div>`
+      : `<div class="card card-pad"><div class="row" style="justify-content:space-between">
+          <div><div class="h3">Links sent</div><div class="t-sub">Riders pay on their own accounts</div></div>
+          <div class="num" style="font-size:22px;color:var(--slate-light)">${sent.size}/${SAMPLE.rides.reduce((a, r) => a + r.riders.length, 0)}</div></div></div>`;
+  }
+
+  document.getElementById('mode').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { mode = b.dataset.mode; render(); } });
+  document.getElementById('rides').addEventListener('click', (e) => {
+    const bk = e.target.closest('[data-book]'), sd = e.target.closest('[data-send]');
+    if (bk) { const id = bk.dataset.book; booked.has(id) ? booked.delete(id) : booked.add(id); render(); NA.toast(booked.has(id) ? 'Ride requested on tour account (sample, not sent)' : 'Ride request removed'); }
+    if (sd) { sent.add(sd.dataset.send); render(); NA.toast('Ride link sent (sample, nothing was sent)'); }
+  });
+  render();
+  NA.footer();
+})();
+</script>
+</body>
+</html>

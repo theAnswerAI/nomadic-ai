@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Rooming list and bag tags (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <section class="section reveal d1" style="margin-top:4px">
+    <div class="card card-pad">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div>
+          <h1 class="h2" id="hotel"></h1>
+          <p class="sub mt8" id="nights"></p>
+        </div>
+        <span class="chip slate" style="white-space:nowrap">Export only</span>
+      </div>
+      <div class="fit">
+        <div><b id="nRooms"></b><span>rooms</span></div>
+        <div><b id="nPeople"></b><span>people</span></div>
+        <div><b id="nBags"></b><span>bags tagged</span></div>
+      </div>
+      <div class="inset mt12">
+        <div class="field-label">Folio rules</div>
+        <div class="fact-v" id="folio"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="seg" role="tablist" id="seg">
+      <button class="active" data-tab="rooms" role="tab" aria-selected="true">Rooming list</button>
+      <button data-tab="tags" role="tab" aria-selected="false">Bag tags</button>
+      <button data-tab="bags" role="tab" aria-selected="false">Hotel bag list</button>
+    </div>
+  </section>
+
+  <section class="section reveal d3" id="tab-rooms" style="margin-top:12px">
+    <div class="card" id="rooms"></div>
+    <div class="warn mt12"><strong>Confirm with the desk:</strong> 3 rooms have daytime sleep windows. Ask for quiet high floors, no housekeeping, and blackout rooms, and confirm 14:00 checkout for R5 the day before.</div>
+  </section>
+
+  <section class="section hidden" id="tab-tags" style="margin-top:12px">
+    <p class="sub" style="padding:0 6px 10px">Each person gets a party number. Each bag gets <b style="color:var(--off-white);font-weight:500">party number + bag count</b>. Bell staff match tags to rooms with the bag list.</p>
+    <div class="tags" id="tags"></div>
+  </section>
+
+  <section class="section hidden" id="tab-bags" style="margin-top:12px">
+    <div class="card" id="baglist"></div>
+    <p class="sub mt12" style="padding:0 6px">Tap a bag to mark it delivered. Room numbers are filled in once the hotel assigns rooms.</p>
+  </section>
+
+  <section class="section">
+    <button class="btn btn-primary btn-block" id="exportBtn">Export for the front desk</button>
+    <p class="sub mt8" style="text-align:center;font-size:12px">CSV with rooming list, folio rules and bag list. Works with a Daysheets or Master Tour workflow.</p>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { esc, icon } = NA;
+  const S = SAMPLE.stay, P = SAMPLE.personById;
+  NA.topbar({ title: 'Rooming and bag tags', meta: `${S.hotel} · ${S.city}`, back: 'index.html?day=dec11' });
+  NA.tabbar('rooming');
+
+  document.getElementById('hotel').innerHTML = `${esc(S.hotel)} <span class="sample-tag">sample</span>`;
+  document.getElementById('nights').textContent = `${S.nights} · conf ${S.confirmation} · cutoff ${S.cutoff} · ${S.rate}`;
+  const peopleInRooms = S.rooms.flatMap((r) => r.occ);
+  const tags = peopleInRooms.flatMap((id) => { const p = P(id); return Array.from({ length: p.bags }, (_, i) => ({ p, n: i + 1, room: S.rooms.find((r) => r.occ.includes(id)).label })); });
+  document.getElementById('nRooms').textContent = S.rooms.length;
+  document.getElementById('nPeople').textContent = peopleInRooms.length;
+  document.getElementById('nBags').textContent = tags.length;
+  document.getElementById('folio').innerHTML = `Master account: <b style="font-weight:500">${esc(S.folio.master)}</b><br>Master covers ${S.folio.covers.join(', ').toLowerCase()}. Incidentals: ${S.folio.incidentals.toLowerCase()}.`;
+
+  document.getElementById('rooms').innerHTML = S.rooms.map((r) => `
+    <div class="list-row" style="align-items:flex-start">
+      <span class="badge-num">${r.label}</span>
+      <div class="grow">
+        ${r.occ.map((id) => `<div class="t-main">${esc(P(id).name)} <span class="t-sub">· ${P(id).party_number} · ${esc(P(id).role)}</span></div>`).join('')}
+        <div class="chips mt8">${r.req.map((q) => `<span class="chip ${/Sleep|No housekeeping|Blackout/.test(q) ? 'slate' : ''}">${esc(q)}</span>`).join('')}</div>
+      </div>
+      <div class="right"><div class="t-sub">${r.bed}</div><div class="t-sub" style="color:${r.billing === 'Master' ? 'var(--steel)' : 'var(--muted)'}">${r.billing}</div></div>
+    </div>`).join('');
+
+  document.getElementById('tags').innerHTML = tags.map(({ p, n }) => `
+    <div class="bagtag">
+      <div class="code">${p.party_number}-${n}</div>
+      <div class="who">${esc(p.name)}</div>
+      <div class="meta">${esc(SAMPLE.tour.name)}<br>Bag ${n} of ${p.bags} · ${esc(p.group)}</div>
+      <span class="sample-mark">SAMPLE</span>
+    </div>`).join('');
+
+  const delivered = new Set(['P01-1', 'P01-2', 'P08-1']);
+  function renderBags() {
+    document.getElementById('baglist').innerHTML = tags.map(({ p, n, room }) => {
+      const code = `${p.party_number}-${n}`, done = delivered.has(code);
+      return `<button class="list-row" style="width:100%;text-align:left" data-code="${code}" aria-pressed="${done}">
+        <span class="badge-num" style="font-size:11px">${code}</span>
+        <span class="grow"><span class="t-main" style="display:block">${esc(p.name)}</span><span class="t-sub">Rooming line ${room} · hotel room # pending</span></span>
+        <span class="chip ${done ? 'ok' : 'unk'}">${done ? icon('check', 11) + ' Delivered' : 'Listed to hotel'}</span>
+      </button>`;
+    }).join('');
+  }
+  renderBags();
+  document.getElementById('baglist').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-code]'); if (!b) return;
+    delivered.has(b.dataset.code) ? delivered.delete(b.dataset.code) : delivered.add(b.dataset.code);
+    renderBags();
+  });
+
+  document.getElementById('seg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]'); if (!b) return;
+    document.querySelectorAll('#seg button').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
+    ['rooms', 'tags', 'bags'].forEach((t) => document.getElementById('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    const q = (c) => `"${String(c).replace(/"/g, '""')}"`;
+    const lines = [
+      ['SAMPLE DATA: Nomadic AI rooming list export'], ['Hotel', S.hotel + ' (sample)'], ['Stay', S.nights], ['Confirmation', S.confirmation],
+      ['Master account', S.folio.master], ['Master covers', S.folio.covers.join('; ')], ['Incidentals', S.folio.incidentals], [],
+      ['room_line', 'party_number', 'guest', 'role', 'bed', 'requests', 'billing'],
+      ...S.rooms.flatMap((r) => r.occ.map((id) => [r.label, P(id).party_number, P(id).name, P(id).role, r.bed, r.req.join('; '), r.billing])), [],
+      ['bag_tag', 'guest', 'room_line', 'hotel_room_number', 'status'],
+      ...tags.map(({ p, n, room }) => [`${p.party_number}-${n}`, p.name, room, '', delivered.has(`${p.party_number}-${n}`) ? 'delivered_to_room' : 'listed_to_hotel']),
+    ];
+    NA.download('rooming-list-SAMPLE.csv', lines.map((r) => r.map(q).join(',')).join('\n'));
+    NA.toast('Rooming list exported (sample CSV)');
+  });
+
+  NA.footer();
+})();
+</script>
+</body>
+</html>

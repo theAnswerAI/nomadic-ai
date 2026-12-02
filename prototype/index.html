@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Day (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <nav class="route reveal d1" id="route" aria-label="Tour days"></nav>
+
+  <section class="pad reveal d2" style="margin-top:20px">
+    <p class="sub" id="dayKicker"></p>
+    <h1 class="h1 mt8" id="dayTitle"></h1>
+    <div class="row mt12" style="gap:8px;flex-wrap:wrap" id="dayChips"></div>
+  </section>
+
+  <section class="section reveal d3">
+    <div class="card">
+      <a class="list-row" id="baseRow"></a>
+      <a class="list-row" id="stayRow"></a>
+    </div>
+  </section>
+
+  <section class="section reveal d3">
+    <div class="section-head">
+      <h2 class="h2">Day sheet</h2>
+      <span class="sub" id="sheetSrc">Imported from Daysheets export (sample)</span>
+    </div>
+    <div class="card" style="padding:8px 6px 8px 0"><div class="spine" id="spine"></div></div>
+  </section>
+
+  <section class="section reveal d4">
+    <div class="section-head"><h2 class="h2">For this day</h2></div>
+    <div class="tools" id="tools"></div>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/venues-data.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { icon, qs, esc } = NA;
+  NA.topbar({});
+  NA.tabbar('day');
+
+  const LINKS = {
+    venue: (d) => ({ href: `venue.html?v=${d.venue_id}&day=${d.id}`, text: 'Venue intel' }),
+    rides: (d) => ({ href: `rides.html?day=${d.id}`, text: 'Book rides' }),
+    runner: () => ({ href: 'runner.html', text: 'Track runner' }),
+    rooming: () => ({ href: 'rooming.html', text: 'Rooming list' }),
+    search: (d) => ({ href: `search.html?day=${d.id}`, text: 'Day-room options' }),
+  };
+  const TYPE = { show: 'Show day', off: 'Day off', travel: 'Travel day' };
+
+  function render(id) {
+    const day = SAMPLE.dayById(id);
+    const venue = NOMADIC_VENUES.find((v) => v.id === day.venue_id);
+
+    document.getElementById('route').innerHTML = SAMPLE.days.map((d) => `
+      <a class="stub ${d.id === day.id ? 'active' : ''}" data-type="${d.type}" href="?day=${d.id}" data-day="${d.id}" ${d.id === day.id ? 'aria-current="date"' : ''}>
+        <div class="stub-date">${d.short}</div>
+        <div class="stub-city">${d.city === 'St. Louis' ? 'STL' : d.city === 'Nashville' ? 'NSH' : 'CHI'}</div>
+        <div class="stub-type"><i></i>${TYPE[d.type].replace(' day', '')}</div>
+      </a>`).join('');
+
+    document.getElementById('dayKicker').textContent = `${day.date} · ${day.city}, ${day.region} · ${SAMPLE.tour.name}`;
+    document.getElementById('dayTitle').textContent =
+      day.type === 'show' ? `Show day at ${venue.official_name}` :
+      day.type === 'off' ? `Day off in ${day.city}` : `Travel to ${day.city}`;
+
+    const chips = [`<span class="chip">${TYPE[day.type]}</span>`, `<span class="chip slate">${day.travel}</span>`];
+    if (day.free) chips.push(`<span class="chip ok">Free ${day.free.start}–${day.free.end}</span>`);
+    document.getElementById('dayChips').innerHTML = chips.join('');
+
+    const base = document.getElementById('baseRow');
+    base.href = `venue.html?v=${venue.id}&day=${day.id}`;
+    base.innerHTML = `<span class="badge-num">${icon('venue', 18)}</span>
+      <span class="grow"><span class="t-sub">${day.type === 'show' ? 'Home base' : 'Nearest base'}</span>
+      <span class="t-main" style="display:block">${esc(venue.official_name)}</span>
+      <span class="t-sub">${esc(venue.address.line1)}, ${esc(venue.address.city)} · sourced intel</span></span>${icon('arrow', 16)}`;
+    const stay = document.getElementById('stayRow');
+    stay.href = `search.html?day=${day.id}`;
+    stay.innerHTML = `<span class="badge-num">${icon('stays', 18)}</span>
+      <span class="grow"><span class="t-sub">Stay</span>
+      <span class="t-main" style="display:block">${esc(day.stay)} <span class="sample-tag">sample</span></span>
+      <span class="t-sub">Compare stays near the base</span></span>${icon('arrow', 16)}`;
+
+    document.getElementById('spine').innerHTML = day.schedule.map((b) => {
+      const link = b.link ? LINKS[b.link](day) : b.free ? { href: 'itinerary.html', text: 'Build a day-off plan' } : null;
+      const late = b.t < '05:00' && day.schedule.indexOf(b) > 0;
+      const inner = `
+        <div class="beat-time">${b.t}${late ? '<small>next day</small>' : ''}</div>
+        <span class="beat-dot"></span>
+        <div class="beat-body">
+          <div class="beat-label">${esc(b.label)}</div>
+          ${b.sub ? `<div class="beat-sub">${esc(b.sub)}</div>` : ''}
+          ${link ? `<span class="beat-link">${esc(link.text)} ${icon('arrow', 11)}</span>` : ''}
+        </div>`;
+      const cls = `beat ${b.key ? 'key' : ''} ${b.now ? 'now' : ''} ${b.free ? 'free' : ''}`;
+      let html = link ? `<a class="${cls}" href="${link.href}">${inner}</a>` : `<div class="${cls}">${inner}</div>`;
+      if (b.free && day.free) {
+        html += `<a class="beat-window" href="itinerary.html" style="display:block;margin-right:14px">
+          <strong>${day.free.start} to ${day.free.end} is open</strong>
+          Plan around the hotel, the next call and travel time${day.id === 'dec11' ? '' : ' (sample plan uses St. Louis)'}</a>`;
+      }
+      return html;
+    }).join('');
+
+    const tools = [
+      ['venue', 'Venue intel', 'Parking, drop-off, what we still don\'t know', `venue.html?v=${venue.id}&day=${day.id}`],
+      ['stays', 'Stays and day rooms', 'Hotels scored against this base and schedule', `search.html?day=${day.id}`],
+      ['rooming', 'Rooming and bag tags', 'Shares, folio rules, hotel bag list', 'rooming.html'],
+      ['rides', 'Rides', 'Tour account or each crew member\'s own app', `rides.html?day=${day.id}`],
+      ['runner', 'Virtual runner', 'Courier run or store order to the venue', 'runner.html'],
+      ['itinerary', 'Day-off plan', day.type === 'off' ? 'Fill the free window' : 'St. Louis, Dec 11', 'itinerary.html'],
+    ];
+    document.getElementById('tools').innerHTML = tools.map(([ic, name, sub, href]) => `
+      <a class="tool" href="${href}"><span class="tool-ico">${icon(ic, 17)}</span>
+      <span><span class="tool-name" style="display:block">${name}</span><span class="tool-sub" style="display:block">${sub}</span></span></a>`).join('');
+  }
+
+  render(qs('day') || 'dec12');
+  document.getElementById('route').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-day]');
+    if (!a) return;
+    e.preventDefault();
+    history.replaceState(null, '', `?day=${a.dataset.day}`);
+    render(a.dataset.day);
+  });
+  NA.footer();
+})();
+</script>
+</body>
+</html>

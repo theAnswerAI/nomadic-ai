@@ -1,0 +1,638 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nomadic.ai/schema/stage2/nomadic-ai.schema.json",
+  "title": "Nomadic AI — Stage 2 data model",
+  "description": "Industry-neutral model: people + a home base + a day schedule + nearby stays. Industry differences (touring, conventions, film, creators) live in `profile` defaults and data, not in separate types. Unverified facts MUST be the literal string \"unknown\" (never a guessed value, never omitted). Sourced facts carry a `source` id that resolves to an entry in the record's `sources[]`.",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "stage2.0" },
+    "organization": { "$ref": "#/$defs/Organization" },
+    "people": { "type": "array", "items": { "$ref": "#/$defs/Person" } },
+    "parties": { "type": "array", "items": { "$ref": "#/$defs/Party" } },
+    "venues": { "type": "array", "items": { "$ref": "#/$defs/Venue" } },
+    "home_bases": { "type": "array", "items": { "$ref": "#/$defs/HomeBase" } },
+    "trips": { "type": "array", "items": { "$ref": "#/$defs/Trip" } },
+    "days": { "type": "array", "items": { "$ref": "#/$defs/Day" } },
+    "hotels": { "type": "array", "items": { "$ref": "#/$defs/Hotel" } },
+    "stays": { "type": "array", "items": { "$ref": "#/$defs/Stay" } },
+    "bag_tags": { "type": "array", "items": { "$ref": "#/$defs/BagTag" } },
+    "rides": { "type": "array", "items": { "$ref": "#/$defs/Ride" } },
+    "runner_requests": { "type": "array", "items": { "$ref": "#/$defs/RunnerRequest" } },
+    "itineraries": { "type": "array", "items": { "$ref": "#/$defs/Itinerary" } }
+  },
+  "required": ["schema_version"],
+  "additionalProperties": false,
+
+  "$defs": {
+    "Id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "description": "Stable slug/id, unique within its collection." },
+    "Unknown": { "const": "unknown", "description": "Not verified from a cited source. Render as unverified; never fill with an estimate." },
+    "Date": { "type": "string", "format": "date" },
+    "LocalTime": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "24h local time at the day's home base (HH:MM)." },
+    "Money": {
+      "type": "object",
+      "properties": { "amount": { "type": "number" }, "currency": { "type": "string", "pattern": "^[A-Z]{3}$" } },
+      "required": ["amount", "currency"],
+      "additionalProperties": false
+    },
+    "Address": {
+      "type": "object",
+      "properties": {
+        "line1": { "type": "string" },
+        "line2": { "type": "string" },
+        "city": { "type": "string" },
+        "region": { "type": "string" },
+        "postal_code": { "type": "string" },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+      },
+      "required": ["line1", "city", "region", "country"],
+      "additionalProperties": false
+    },
+    "GeoPoint": {
+      "type": "object",
+      "properties": { "lat": { "type": "number", "minimum": -90, "maximum": 90 }, "lng": { "type": "number", "minimum": -180, "maximum": 180 } },
+      "required": ["lat", "lng"],
+      "additionalProperties": false
+    },
+    "Source": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "url": { "type": "string", "format": "uri" },
+        "publisher": { "type": "string", "description": "Who publishes the page; official sources preferred." },
+        "accessed": { "$ref": "#/$defs/Date" }
+      },
+      "required": ["id", "url", "publisher", "accessed"],
+      "additionalProperties": false
+    },
+    "Statement": {
+      "description": "A single sourced fact. `quote` = verbatim from source; `paraphrase` = faithful restatement.",
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["quote", "paraphrase"] },
+        "text": { "type": "string", "minLength": 1 },
+        "source": { "$ref": "#/$defs/Id" }
+      },
+      "required": ["kind", "text", "source"],
+      "additionalProperties": false
+    },
+    "Statements": {
+      "description": "Either sourced statements or the literal \"unknown\".",
+      "oneOf": [
+        { "type": "array", "items": { "$ref": "#/$defs/Statement" }, "minItems": 1 },
+        { "$ref": "#/$defs/Unknown" }
+      ]
+    },
+    "Score": {
+      "description": "0–5 intel score with provenance, or \"unknown\". Seeded from operator (Aaron) road knowledge or verified sources; never inferred.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "value": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "basis": { "enum": ["source", "operator_knowledge", "crew_report"] },
+            "note": { "type": "string" },
+            "source": { "$ref": "#/$defs/Id" },
+            "as_of": { "$ref": "#/$defs/Date" }
+          },
+          "required": ["value", "basis", "as_of"],
+          "additionalProperties": false
+        },
+        { "$ref": "#/$defs/Unknown" }
+      ]
+    },
+    "Conflict": {
+      "type": "object",
+      "properties": {
+        "field": { "type": "string" },
+        "description": { "type": "string" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/Id" }, "minItems": 1 }
+      },
+      "required": ["field", "description", "sources"],
+      "additionalProperties": false
+    },
+
+    "Organization": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string" },
+        "industry_profile": { "$ref": "#/$defs/IndustryProfile" },
+        "rideshare_business_accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": { "enum": ["uber", "lyft"] },
+              "account_label": { "type": "string" },
+              "status": { "enum": ["not_connected", "pending_partner_approval", "connected"] }
+            },
+            "required": ["provider", "status"],
+            "additionalProperties": false
+          }
+        },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "name", "industry_profile"],
+      "additionalProperties": false
+    },
+    "IndustryProfile": {
+      "description": "Defaults, not a product fork. Drives which base fields and schedule event types are surfaced first.",
+      "enum": ["touring", "creator_tour", "convention", "film_production", "executive", "other"]
+    },
+
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "display_name": { "type": "string" },
+        "role": { "type": "string", "description": "Free text; e.g. Tour Manager, FOH, Exhibitor Lead, Grip." },
+        "department": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "party_number": { "type": "string", "description": "Short code printed on bag tags and the rooming list (e.g. P07)." },
+        "prefs": { "$ref": "#/$defs/TravelerPrefs" },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "display_name", "party_number"],
+      "additionalProperties": false
+    },
+    "TravelerPrefs": {
+      "type": "object",
+      "properties": {
+        "sleep_window": {
+          "type": "object",
+          "properties": { "start": { "$ref": "#/$defs/LocalTime" }, "end": { "$ref": "#/$defs/LocalTime" } },
+          "required": ["start", "end"],
+          "additionalProperties": false
+        },
+        "quiet_room": { "type": "boolean" },
+        "no_housekeeping": { "type": "boolean" },
+        "bed": { "enum": ["king", "two_queens", "any"] },
+        "food": { "type": "array", "items": { "type": "string" } },
+        "activities": { "type": "array", "items": { "type": "string" } },
+        "shopping": { "type": "array", "items": { "type": "string" } },
+        "surprise_me": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "Party": {
+      "description": "A traveling group (band + crew, exhibitor team, film unit). Sub-groups (e.g. 'artist', 'crew', 'bus 2') via `groups`.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string" },
+        "organization_id": { "$ref": "#/$defs/Id" },
+        "lead_person_id": { "$ref": "#/$defs/Id", "description": "TM / group lead who books stays." },
+        "member_ids": { "type": "array", "items": { "$ref": "#/$defs/Id" }, "minItems": 1 },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "member_ids": { "type": "array", "items": { "$ref": "#/$defs/Id" } }
+            },
+            "required": ["name", "member_ids"],
+            "additionalProperties": false
+          }
+        },
+        "vehicles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": { "enum": ["bus", "bus_with_trailer", "sprinter", "truck", "car", "none"] },
+              "length_ft": { "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/Unknown" }] },
+              "height_ft": { "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/Unknown" }] }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          }
+        },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "name", "lead_person_id", "member_ids"],
+      "additionalProperties": false
+    },
+
+    "Venue": {
+      "description": "Venue-intel record (a touring HomeBase target). Every unverified field is \"unknown\" and listed in `unknowns[]`.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "official_name": { "type": "string" },
+        "alt_names": { "type": "array", "items": { "type": "string" } },
+        "venue_type": { "enum": ["arena", "stadium", "theater", "amphitheatre", "club", "convention_center", "studio", "office", "other"] },
+        "address": { "$ref": "#/$defs/Address" },
+        "geo": { "$ref": "#/$defs/GeoPoint" },
+        "official_website": { "type": "string", "format": "uri" },
+        "phones": {
+          "oneOf": [
+            {
+              "type": "array", "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": { "label": { "type": "string" }, "number": { "type": "string" }, "source": { "$ref": "#/$defs/Id" } },
+                "required": ["label", "number", "source"],
+                "additionalProperties": false
+              }
+            },
+            { "$ref": "#/$defs/Unknown" }
+          ]
+        },
+        "email": { "anyOf": [{ "type": "string", "format": "email" }, { "$ref": "#/$defs/Unknown" }] },
+        "operator_or_owner": { "$ref": "#/$defs/Statements" },
+        "capacities": {
+          "oneOf": [
+            {
+              "type": "array", "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "config": { "type": "string" },
+                  "value": { "type": "integer", "minimum": 0 },
+                  "approximate": { "type": "boolean" },
+                  "quote": { "type": "string" },
+                  "source": { "$ref": "#/$defs/Id" }
+                },
+                "required": ["config", "value", "quote", "source"],
+                "additionalProperties": false
+              }
+            },
+            { "$ref": "#/$defs/Unknown" }
+          ]
+        },
+        "parking": {
+          "type": "object",
+          "properties": {
+            "guest": { "$ref": "#/$defs/Statements" },
+            "bus_oversized": { "$ref": "#/$defs/Statements" },
+            "on_site_vs_nearby": { "$ref": "#/$defs/Statements" }
+          },
+          "required": ["guest", "bus_oversized", "on_site_vs_nearby"],
+          "additionalProperties": false
+        },
+        "rideshare_dropoff": { "$ref": "#/$defs/Statements" },
+        "public_transit": { "$ref": "#/$defs/Statements" },
+        "production_back_of_house": { "$ref": "#/$defs/Statements" },
+        "load_in": {
+          "type": "object",
+          "properties": {
+            "docks": { "$ref": "#/$defs/Statements" },
+            "clearance": { "$ref": "#/$defs/Statements" },
+            "notes": { "$ref": "#/$defs/Statements" }
+          },
+          "required": ["docks", "clearance", "notes"],
+          "additionalProperties": false
+        },
+        "stay_notes": {
+          "type": "object",
+          "properties": {
+            "day_rooms": { "$ref": "#/$defs/Statements" },
+            "quiet_floors": { "$ref": "#/$defs/Statements" },
+            "early_checkin_late_checkout": { "$ref": "#/$defs/Statements" },
+            "preferred_hotels": { "$ref": "#/$defs/Statements" }
+          },
+          "required": ["day_rooms", "quiet_floors", "early_checkin_late_checkout", "preferred_hotels"],
+          "additionalProperties": false
+        },
+        "nearby": {
+          "type": "object",
+          "properties": {
+            "food": { "$ref": "#/$defs/Statements" },
+            "laundry": { "$ref": "#/$defs/Statements" },
+            "grocery": { "$ref": "#/$defs/Statements" }
+          },
+          "required": ["food", "laundry", "grocery"],
+          "additionalProperties": false
+        },
+        "scores": {
+          "type": "object",
+          "properties": {
+            "parking": { "$ref": "#/$defs/Score" },
+            "bus_parking": { "$ref": "#/$defs/Score" },
+            "load_in_proximity": { "$ref": "#/$defs/Score" },
+            "day_room_reliability": { "$ref": "#/$defs/Score" },
+            "quiet_floors": { "$ref": "#/$defs/Score" },
+            "early_checkin_late_checkout": { "$ref": "#/$defs/Score" },
+            "late_food": { "$ref": "#/$defs/Score" },
+            "laundry": { "$ref": "#/$defs/Score" },
+            "grocery": { "$ref": "#/$defs/Score" }
+          },
+          "required": ["parking", "bus_parking", "load_in_proximity", "day_room_reliability", "quiet_floors", "early_checkin_late_checkout", "late_food", "laundry", "grocery"],
+          "additionalProperties": false
+        },
+        "other": { "type": "array", "items": { "$ref": "#/$defs/Statement" } },
+        "conflicts": { "type": "array", "items": { "$ref": "#/$defs/Conflict" } },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/Source" }, "minItems": 1 },
+        "last_verified": { "$ref": "#/$defs/Date" },
+        "unknowns": { "type": "array", "items": { "type": "string" }, "description": "Dotted paths of fields that are \"unknown\" (plus finer-grained gaps such as capacities.hockey)." }
+      },
+      "required": ["id", "official_name", "venue_type", "address", "official_website", "phones", "email", "operator_or_owner", "capacities", "parking", "rideshare_dropoff", "public_transit", "production_back_of_house", "load_in", "stay_notes", "nearby", "scores", "sources", "last_verified", "unknowns"],
+      "additionalProperties": false
+    },
+
+    "HomeBase": {
+      "description": "Where the party works that day. Touring: a venue. Convention: a convention center. Film: a set/stage. Executive: an office.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "kind": { "enum": ["venue", "convention_center", "set", "office", "hotel", "other"] },
+        "name": { "type": "string" },
+        "venue_id": { "$ref": "#/$defs/Id", "description": "Link to Venue intel when kind = venue." },
+        "address": { "$ref": "#/$defs/Address" },
+        "geo": { "$ref": "#/$defs/GeoPoint" },
+        "access_points": {
+          "type": "array",
+          "description": "Named entrances that matter for rides/runner drops (e.g. stage door, loading dock, Gate 2).",
+          "items": {
+            "type": "object",
+            "properties": { "label": { "type": "string" }, "note": { "type": "string" }, "verified": { "type": "boolean" } },
+            "required": ["label", "verified"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["id", "kind", "name"],
+      "additionalProperties": false
+    },
+
+    "Trip": {
+      "description": "A run / routing (tour leg, convention week, shoot block). Ordered days.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string" },
+        "party_id": { "$ref": "#/$defs/Id" },
+        "industry_profile": { "$ref": "#/$defs/IndustryProfile" },
+        "day_ids": { "type": "array", "items": { "$ref": "#/$defs/Id" }, "minItems": 1 },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "name", "party_id", "day_ids"],
+      "additionalProperties": false
+    },
+    "Day": {
+      "description": "One day sheet: home base + schedule. `day_type` is data; touring defaults use show/off/travel.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "trip_id": { "$ref": "#/$defs/Id" },
+        "date": { "$ref": "#/$defs/Date" },
+        "day_type": { "enum": ["show", "off", "travel", "work", "event"] },
+        "travel_mode": { "enum": ["bus", "fly", "drive", "none"] },
+        "home_base_id": { "$ref": "#/$defs/Id" },
+        "stay_id": { "$ref": "#/$defs/Id" },
+        "timezone": { "type": "string", "description": "IANA zone, e.g. America/Chicago." },
+        "schedule": { "type": "array", "items": { "$ref": "#/$defs/ScheduleItem" } },
+        "free_windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "start": { "$ref": "#/$defs/LocalTime" }, "end": { "$ref": "#/$defs/LocalTime" } },
+            "required": ["start", "end"],
+            "additionalProperties": false
+          }
+        },
+        "imported_from": { "enum": ["manual", "paste", "daysheets_export", "master_tour_export"] }
+      },
+      "required": ["id", "date", "day_type", "schedule"],
+      "additionalProperties": false
+    },
+    "ScheduleItem": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "time": { "$ref": "#/$defs/LocalTime" },
+        "end_time": { "$ref": "#/$defs/LocalTime" },
+        "label": { "type": "string" },
+        "kind": {
+          "description": "Touring defaults shown first; other profiles use the same list.",
+          "enum": ["bus_call", "lobby_call", "load_in", "soundcheck", "doors", "show", "curfew", "load_out", "checkout", "checkin", "flight", "call_time", "wrap", "meeting", "meal", "free", "other"]
+        },
+        "location": { "enum": ["home_base", "stay", "airport", "other"] },
+        "applies_to": { "type": "array", "items": { "$ref": "#/$defs/Id" }, "description": "Person or group ids; empty = whole party." }
+      },
+      "required": ["id", "time", "label", "kind"],
+      "additionalProperties": false
+    },
+
+    "Hotel": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string" },
+        "address": { "$ref": "#/$defs/Address" },
+        "geo": { "$ref": "#/$defs/GeoPoint" },
+        "front_desk_phone": { "type": "string" },
+        "attributes": {
+          "type": "object",
+          "description": "Stay intel. Same unknown rule as venues.",
+          "properties": {
+            "bus_parking": { "$ref": "#/$defs/Statements" },
+            "day_rooms": { "$ref": "#/$defs/Statements" },
+            "quiet_floors": { "$ref": "#/$defs/Statements" },
+            "early_checkin_late_checkout": { "$ref": "#/$defs/Statements" },
+            "late_food": { "$ref": "#/$defs/Statements" },
+            "laundry": { "$ref": "#/$defs/Statements" }
+          },
+          "additionalProperties": false
+        },
+        "is_sample": { "type": "boolean" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/Source" } }
+      },
+      "required": ["id", "name"],
+      "additionalProperties": false
+    },
+    "Stay": {
+      "description": "A hotel recommendation/hold for one or more nights. Export-first: no live booking in Stage 2.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "hotel_id": { "$ref": "#/$defs/Id" },
+        "home_base_id": { "$ref": "#/$defs/Id" },
+        "check_in": { "$ref": "#/$defs/Date" },
+        "check_out": { "$ref": "#/$defs/Date" },
+        "stay_kind": { "enum": ["overnight", "day_room", "day_room_plus_overnight"] },
+        "status": { "enum": ["recommended", "shortlisted", "requested", "confirmed_offline", "cancelled"] },
+        "booking_channel": { "enum": ["export_only", "agent_offline", "agency_api_future"], "description": "Stage 2 = export_only / agent_offline." },
+        "reason_codes": {
+          "type": "array",
+          "items": { "enum": ["bus_parking", "walk_to_load_in", "short_drive_to_base", "day_rooms", "quiet_floors", "late_checkout", "early_checkin", "late_food", "laundry", "rate_under_cap", "conflict_risk_low"] }
+        },
+        "travel_to_base": {
+          "type": "object",
+          "properties": {
+            "walk_min": { "oneOf": [{ "type": "integer" }, { "$ref": "#/$defs/Unknown" }] },
+            "drive_min": { "oneOf": [{ "type": "integer" }, { "$ref": "#/$defs/Unknown" }] }
+          },
+          "additionalProperties": false
+        },
+        "rate": { "$ref": "#/$defs/Money" },
+        "tax_note": { "type": "string" },
+        "cutoff_date": { "$ref": "#/$defs/Date" },
+        "rooming": { "type": "array", "items": { "$ref": "#/$defs/RoomAssignment" } },
+        "folio_rules": { "$ref": "#/$defs/FolioRules" },
+        "confirm_with_desk": { "type": "array", "items": { "type": "string" }, "description": "Daytime-sleep pack checklist lines." },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "hotel_id", "check_in", "check_out", "stay_kind", "status", "booking_channel"],
+      "additionalProperties": false
+    },
+    "RoomAssignment": {
+      "type": "object",
+      "properties": {
+        "room_label": { "type": "string", "description": "Rooming-list line (e.g. R1). Hotel assigns physical room numbers." },
+        "hotel_room_number": { "type": "string" },
+        "occupant_ids": { "type": "array", "items": { "$ref": "#/$defs/Id" }, "minItems": 1, "maxItems": 4 },
+        "bed": { "enum": ["king", "two_queens", "any"] },
+        "requests": { "type": "array", "items": { "type": "string" } },
+        "billing": { "enum": ["master_folio", "room_and_tax_to_master", "own_card"] }
+      },
+      "required": ["room_label", "occupant_ids", "billing"],
+      "additionalProperties": false
+    },
+    "FolioRules": {
+      "type": "object",
+      "properties": {
+        "master_account_label": { "type": "string" },
+        "master_covers": { "type": "array", "items": { "enum": ["room", "tax", "parking", "resort_fee", "wifi", "breakfast"] } },
+        "incidentals": { "enum": ["guest_card", "master", "blocked"] },
+        "notes": { "type": "string" }
+      },
+      "required": ["master_covers", "incidentals"],
+      "additionalProperties": false
+    },
+
+    "BagTag": {
+      "type": "object",
+      "properties": {
+        "tag": { "type": "string", "description": "Printed code, e.g. P07-2." },
+        "person_id": { "$ref": "#/$defs/Id" },
+        "party_number": { "type": "string" },
+        "bag_index": { "type": "integer", "minimum": 1 },
+        "description": { "type": "string" },
+        "stay_id": { "$ref": "#/$defs/Id" },
+        "status": { "enum": ["tagged", "listed_to_hotel", "delivered_to_room", "loaded_at_checkout"] }
+      },
+      "required": ["tag", "person_id", "party_number", "bag_index", "status"],
+      "additionalProperties": false
+    },
+
+    "Ride": {
+      "description": "Ground transport tied to a schedule item. `mode` picks central business account vs per-person deep link.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "day_id": { "$ref": "#/$defs/Id" },
+        "schedule_item_id": { "$ref": "#/$defs/Id" },
+        "mode": { "enum": ["master_account", "individual_deeplink"] },
+        "provider": { "enum": ["uber", "lyft"] },
+        "pickup": { "type": "string" },
+        "dropoff": { "type": "string" },
+        "pickup_time": { "$ref": "#/$defs/LocalTime" },
+        "rider_ids": { "type": "array", "items": { "$ref": "#/$defs/Id" }, "minItems": 1 },
+        "booked_by_person_id": { "$ref": "#/$defs/Id" },
+        "payer": { "enum": ["master_account", "rider"] },
+        "est_cost": { "$ref": "#/$defs/Money" },
+        "status": { "enum": ["planned", "link_sent", "requested", "booked", "completed", "cancelled"] },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "day_id", "mode", "provider", "pickup", "dropoff", "rider_ids", "payer", "status"],
+      "allOf": [
+        { "if": { "properties": { "mode": { "const": "master_account" } } }, "then": { "properties": { "payer": { "const": "master_account" } } } },
+        { "if": { "properties": { "mode": { "const": "individual_deeplink" } } }, "then": { "properties": { "payer": { "const": "rider" } } } }
+      ],
+      "additionalProperties": false
+    },
+
+    "RunnerRequest": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "day_id": { "$ref": "#/$defs/Id" },
+        "requested_by_person_id": { "$ref": "#/$defs/Id" },
+        "kind": { "enum": ["courier_run", "store_order"] },
+        "items": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "qty": { "type": "integer", "minimum": 1 },
+              "category": { "enum": ["gear", "medical_otc", "grocery", "hospitality", "wardrobe", "documents", "other"] }
+            },
+            "required": ["name", "qty"],
+            "additionalProperties": false
+          }
+        },
+        "pickup": { "type": "string" },
+        "dropoff": { "type": "string", "description": "Venue access point or hotel." },
+        "needed_by": { "$ref": "#/$defs/LocalTime" },
+        "candidates": {
+          "type": "array",
+          "description": "Every option considered, with the factors used — the pick is explainable, not a black box.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "service": { "enum": ["uber_direct", "doordash_drive", "walmart_handoff", "instacart_handoff"] },
+              "est_cost": { "$ref": "#/$defs/Money" },
+              "eta_min": { "type": "integer" },
+              "distance_mi": { "type": "number" },
+              "item_fit": { "enum": ["good", "ok", "poor"] },
+              "score": { "type": "number" },
+              "notes": { "type": "string" }
+            },
+            "required": ["service", "score"],
+            "additionalProperties": false
+          }
+        },
+        "selected_service": { "enum": ["uber_direct", "doordash_drive", "walmart_handoff", "instacart_handoff"] },
+        "payer": { "enum": ["master_account", "requester"] },
+        "status": { "enum": ["draft", "quoted", "dispatched", "picked_up", "delivered", "handed_off", "cancelled"] },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "day_id", "requested_by_person_id", "kind", "items", "dropoff", "status"],
+      "additionalProperties": false
+    },
+
+    "Itinerary": {
+      "description": "Day-off plan for one traveler, grounded in base, free window, and travel time.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "day_id": { "$ref": "#/$defs/Id" },
+        "person_id": { "$ref": "#/$defs/Id" },
+        "origin": { "enum": ["stay", "home_base"] },
+        "window": {
+          "type": "object",
+          "properties": { "start": { "$ref": "#/$defs/LocalTime" }, "end": { "$ref": "#/$defs/LocalTime" } },
+          "required": ["start", "end"],
+          "additionalProperties": false
+        },
+        "input_mode": { "enum": ["profile", "entered", "surprise_me"] },
+        "variant": { "type": "integer", "minimum": 1, "description": "Increments on Regenerate." },
+        "stops": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "time": { "$ref": "#/$defs/LocalTime" },
+              "title": { "type": "string" },
+              "category": { "enum": ["food", "activity", "shopping", "rest", "transit"] },
+              "travel_min_from_prev": { "type": "integer", "minimum": 0 },
+              "travel_mode": { "enum": ["walk", "rideshare", "transit", "none"] },
+              "ride_handoff": { "type": "boolean" },
+              "hours_verified": { "type": "boolean" },
+              "note": { "type": "string" }
+            },
+            "required": ["time", "title", "category"],
+            "additionalProperties": false
+          }
+        },
+        "is_sample": { "type": "boolean" }
+      },
+      "required": ["id", "day_id", "person_id", "window", "input_mode", "stops"],
+      "additionalProperties": false
+    }
+  }
+}

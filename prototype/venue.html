@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Venue intel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <section class="pad reveal d1">
+    <p class="sub" id="vKicker"></p>
+    <h1 class="h1 mt8" id="vName"></h1>
+    <p class="body-pale mt8" id="vAddr"></p>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="card card-pad">
+      <div class="row" style="justify-content:space-between;align-items:baseline">
+        <h2 class="h3">How much we actually know</h2>
+        <span class="sub" id="ledgerTxt"></span>
+      </div>
+      <div class="ledger mt12" id="ledger"></div>
+      <p class="sub mt12" style="font-size:12px">Facts come only from official pages, and each one links to its source. Anything not verified is marked <b style="color:var(--off-white);font-weight:500">unknown</b>, never estimated.</p>
+    </div>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="section-head"><h2 class="h2">Intel scores</h2><span class="sub">0–5, needs a source</span></div>
+    <div class="score-grid" id="scores"></div>
+    <div class="note mt12"><strong>No scores yet.</strong> Scores get seeded from Aaron's road knowledge and crew reports, each with a date and basis. Until then they show as unscored instead of a made-up number.</div>
+  </section>
+
+  <section class="section reveal d3" id="conflictWrap"></section>
+
+  <section class="section reveal d3">
+    <div class="section-head"><h2 class="h2">Capacity</h2></div>
+    <div class="card card-pad" id="caps"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2 class="h2">Getting the party in</h2></div>
+    <div class="card card-pad" id="access"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2 class="h2">Load-in and stays</h2></div>
+    <div class="card card-pad" id="loadin"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2 class="h2">Sources</h2><span class="sub" id="verified"></span></div>
+    <div class="card card-pad"><ol class="src-list" id="sources"></ol></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2 class="h2">Other venues on file</h2><span class="sub">13 sourced records</span></div>
+    <div class="chips" id="others" style="padding:0 4px"></div>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/venues-data.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { qs, esc } = NA;
+  const dayId = qs('day');
+  const v = NOMADIC_VENUES.find((x) => x.id === qs('v')) || NOMADIC_VENUES.find((x) => x.id === 'enterprise-center');
+  const srcIdx = Object.fromEntries(v.sources.map((s, i) => [s.id, i + 1]));
+  const day = SAMPLE.days.find((d) => d.id === dayId) || SAMPLE.days.find((d) => d.venue_id === v.id && d.type === 'show');
+
+  NA.topbar({ title: 'Venue intel', meta: day ? `${day.date} · ${day.city}` : v.address.city, back: day ? `index.html?day=${day.id}` : 'index.html' });
+  NA.tabbar('venue');
+
+  document.getElementById('vKicker').textContent = `${v.venue_type[0].toUpperCase() + v.venue_type.slice(1)} · ${v.address.city}, ${v.address.region}`;
+  document.getElementById('vName').textContent = v.official_name;
+  const phones = Array.isArray(v.phones) ? v.phones.map((p) => `${esc(p.number)} <span style="color:var(--muted)">(${esc(p.label)})</span>`).join('<br>') : '';
+  document.getElementById('vAddr').innerHTML = `${esc(v.address.line1)}, ${esc(v.address.city)}, ${esc(v.address.region)} ${esc(v.address.postal_code || '')}<br>
+    <a href="${v.official_website}" target="_blank" rel="noopener" style="color:var(--steel)">${esc(v.official_website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>${phones ? '<br>' + phones : ''}`;
+
+  /* ledger: count top-level intel fields known vs unknown */
+  const FIELDS = [
+    ['Phones', v.phones], ['Operator / owner', v.operator_or_owner], ['Capacity', v.capacities],
+    ['Guest parking', v.parking.guest], ['Bus / oversized', v.parking.bus_oversized], ['On-site vs nearby', v.parking.on_site_vs_nearby],
+    ['Rideshare / drop-off', v.rideshare_dropoff], ['Transit', v.public_transit], ['Back of house', v.production_back_of_house],
+    ['Docks', v.load_in.docks], ['Clearance', v.load_in.clearance], ['Load-in notes', v.load_in.notes],
+    ['Day rooms', v.stay_notes.day_rooms], ['Quiet floors', v.stay_notes.quiet_floors], ['Early in / late out', v.stay_notes.early_checkin_late_checkout],
+    ['Preferred hotels', v.stay_notes.preferred_hotels], ['Late food', v.nearby.food], ['Laundry', v.nearby.laundry], ['Grocery', v.nearby.grocery],
+  ];
+  const known = FIELDS.filter(([, f]) => f !== 'unknown').length;
+  document.getElementById('ledger').innerHTML = `<span class="known" style="width:${(known / FIELDS.length) * 100}%"></span><span class="unk" style="flex:1"></span>`;
+  document.getElementById('ledgerTxt').innerHTML = `<b style="color:var(--steel);font-family:Syne">${known}</b> of ${FIELDS.length} verified`;
+
+  const SCORE_NAMES = { parking: 'Parking', bus_parking: 'Bus parking', load_in_proximity: 'Load-in proximity', day_room_reliability: 'Day-room reliability', quiet_floors: 'Quiet floors', early_checkin_late_checkout: 'Early in / late out', late_food: 'Late food', laundry: 'Laundry', grocery: 'Grocery' };
+  document.getElementById('scores').innerHTML = Object.entries(v.scores).map(([k, s]) => s === 'unknown'
+    ? `<div class="score unknown"><div class="score-name">${SCORE_NAMES[k]}</div><div class="score-val">Unscored</div></div>`
+    : `<div class="score"><div class="score-name">${SCORE_NAMES[k]}</div><div class="score-val">${s.value}/5</div></div>`).join('');
+
+  if (v.conflicts.length) {
+    document.getElementById('conflictWrap').innerHTML = v.conflicts.map((c) =>
+      `<div class="warn"><strong>Official sources disagree.</strong> ${esc(c.description)} ${c.sources.map((s) => `<span class="src">${srcIdx[s]}</span>`).join('')}</div>`).join('<div style="height:8px"></div>');
+  }
+
+  const stmt = (s) => `<div class="fact-v ${s.kind === 'quote' ? 'quote' : ''}">${s.kind === 'quote' ? '“' + esc(s.text) + '”' : esc(s.text)}<span class="src" title="Source ${srcIdx[s.source]}">${srcIdx[s.source]}</span></div>`;
+  const fact = (label, val) => val === 'unknown'
+    ? `<div class="fact unknown"><div class="fact-k">${label}</div><div class="fact-v"><span class="chip unk">unknown</span>&nbsp; Not verified from an official source yet.</div></div>`
+    : `<div class="fact"><div class="fact-k">${label}</div>${val.map(stmt).join('')}</div>`;
+
+  document.getElementById('caps').innerHTML = v.capacities === 'unknown'
+    ? fact('Capacity', 'unknown')
+    : v.capacities.map((c) => `<div class="cap-row"><span class="cap-config">${esc(c.config)}<span class="src">${srcIdx[c.source]}</span></span>
+        <span class="cap-val">${c.approximate ? '≈' : ''}${c.value.toLocaleString('en-US')}</span></div>`).join('') +
+      (v.operator_or_owner !== 'unknown' ? `<div class="divider mt8"></div>${fact('Operator / owner', v.operator_or_owner)}` : '');
+
+  document.getElementById('access').innerHTML = [
+    fact('Guest parking', v.parking.guest),
+    fact('On-site vs nearby', v.parking.on_site_vs_nearby),
+    fact('Bus and oversized vehicles', v.parking.bus_oversized),
+    fact('Rideshare and drop-off', v.rideshare_dropoff),
+    fact('Public transit', v.public_transit),
+    v.other.length ? `<div class="fact"><div class="fact-k">Also on the official pages</div>${v.other.map(stmt).join('')}</div>` : '',
+  ].join('');
+
+  document.getElementById('loadin').innerHTML = [
+    fact('Production / back of house', v.production_back_of_house),
+    fact('Loading docks', v.load_in.docks),
+    fact('Height clearance', v.load_in.clearance),
+    fact('Load-in notes', v.load_in.notes),
+    fact('Day rooms nearby', v.stay_notes.day_rooms),
+    fact('Quiet floors nearby', v.stay_notes.quiet_floors),
+    fact('Late food nearby', v.nearby.food),
+  ].join('');
+
+  document.getElementById('sources').innerHTML = v.sources.map((s, i) =>
+    `<li><span class="src" style="margin:0 6px 0 0">${i + 1}</span>${esc(s.publisher)}<br><a href="${s.url}" target="_blank" rel="noopener">${esc(s.url)}</a> · accessed ${s.accessed}</li>`).join('');
+  document.getElementById('verified').textContent = `Last verified ${v.last_verified}`;
+
+  document.getElementById('others').innerHTML = NOMADIC_VENUES.map((o) =>
+    `<a class="chip chip-btn ${o.id === v.id ? 'ok' : ''}" href="venue.html?v=${o.id}">${esc(o.official_name)}</a>`).join('');
+
+  NA.footer();
+})();
+</script>
+</body>
+</html>

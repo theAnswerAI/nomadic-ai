@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Stays near the base (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <section class="section reveal d1" style="margin-top:4px">
+    <div class="card">
+      <div class="basemap" id="map"></div>
+      <div class="card-pad">
+        <div class="field-label">Searching by base and schedule</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap" id="ctx"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="section-head"><h2 class="h2">Must have</h2><span class="sub">Tap to require</span></div>
+    <div class="pill-scroll" id="filters" style="padding:0 4px"></div>
+  </section>
+
+  <section class="section reveal d3">
+    <div class="section-head"><h2 class="h2" id="count"></h2><span class="sub">Sample hotels</span></div>
+    <div id="list"></div>
+  </section>
+
+  <section class="section">
+    <div class="note"><strong>No live booking in this stage.</strong> Shortlist a hotel, then export the rooming list. Aaron books as your agent, or you send the export to the hotel.</div>
+    <div class="btn-row mt12">
+      <a class="btn btn-ghost" href="rooming.html">Open rooming list</a>
+      <button class="btn btn-primary" id="exportBtn">Export shortlist</button>
+    </div>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/venues-data.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { qs, esc, icon } = NA;
+  const dayId = qs('day') || 'dec12';
+  const day = SAMPLE.dayById(dayId);
+  const stlDay = day.city === 'St. Louis' ? day : SAMPLE.dayById('dec12');
+  const venue = NOMADIC_VENUES.find((v) => v.id === 'enterprise-center');
+
+  NA.topbar({ title: 'Stays near the base', meta: `${venue.official_name} · ${stlDay.date}`, back: `index.html?day=${stlDay.id}` });
+  NA.tabbar('stays');
+
+  const loadIn = stlDay.schedule.find((s) => s.kind === 'load_in');
+  const ctx = [
+    `<span class="chip">${icon('venue', 12)} ${esc(venue.official_name)}</span>`,
+    stlDay.type === 'off' ? `<span class="chip">Arrive 08:30 by bus</span><span class="chip slate">Day rooms needed</span>` : `<span class="chip">Load-in ${loadIn ? loadIn.t : '—'}</span><span class="chip">Bus call 01:30</span>`,
+    `<span class="chip slate">10 people · 7 rooms</span>`,
+  ];
+  if (day.city !== 'St. Louis') ctx.push(`<span class="chip unk">Sample results shown for St. Louis</span>`);
+  document.getElementById('ctx').innerHTML = ctx.join('');
+
+  /* schematic base map: rings are walk-time bands, positions are sample */
+  const W = 400, H = 210, cx = W * 0.46, cy = H * 0.48;
+  const rings = [[44, '5 min'], [88, '10 min'], [140, '20 min']];
+  const pins = SAMPLE.hotels.map((h, i) => {
+    const x = h.x * W, y = h.y * H;
+    return `<g><circle cx="${x}" cy="${y}" r="${h.top ? 9 : 7}" fill="${h.top ? '#A3C9DF' : '#2C3E50'}" stroke="${h.top ? '#C8DDE9' : '#7AAEC8'}" stroke-width="2"/>
+      <text x="${x}" y="${y + 3.5}" text-anchor="middle" font-family="Syne" font-size="9" font-weight="700" fill="${h.top ? '#151F2B' : '#C8DDE9'}">${i + 1}</text></g>`;
+  }).join('');
+  document.getElementById('map').innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Schematic map of sample hotels around Enterprise Center">
+      <defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#3A506B" stroke-width=".5" opacity=".5"/></pattern></defs>
+      <rect width="100%" height="100%" fill="url(#g)"/>
+      <path d="M0 ${H * 0.2} L${W} ${H * 0.28}" stroke="#344D63" stroke-width="7"/>
+      <path d="M${W * 0.18} 0 L${W * 0.26} ${H}" stroke="#344D63" stroke-width="5"/>
+      <path d="M0 ${H * 0.72} L${W} ${H * 0.64}" stroke="#344D63" stroke-width="5"/>
+      ${rings.map(([r, l]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#7AAEC8" stroke-dasharray="3 5" opacity=".55"/>
+        <text x="${cx + r * 0.71 + 3}" y="${cy - r * 0.71}" font-family="DM Sans" font-size="9" fill="#7A92A8">${l}</text>`).join('')}
+      <rect x="${cx - 16}" y="${cy - 11}" width="32" height="22" rx="6" fill="#6C69AC"/>
+      <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="Syne" font-size="10" font-weight="700" fill="#fff">EC</text>
+      ${pins}
+    </svg>
+    <span class="basemap-cap">Schematic, not to scale. Hotel positions are sample.</span>`;
+
+  const CODES = { bus_parking: 'Bus parking', day_rooms: 'Day rooms', quiet_floors: 'Quiet floors', late_checkout: 'Late checkout', walk_to_load_in: 'Walk to load-in' };
+  const required = new Set(['bus_parking']);
+  const shortlist = new Set(['mercantile-yard']);
+
+  function renderFilters() {
+    document.getElementById('filters').innerHTML = Object.entries(CODES).map(([k, l]) =>
+      `<button class="pill ${required.has(k) ? 'active' : ''}" data-k="${k}" aria-pressed="${required.has(k)}">${l}</button>`).join('');
+  }
+  function chip(state, label) {
+    const cls = state === 'ok' ? 'ok' : state === 'miss' ? 'miss' : 'unk';
+    const mark = state === 'ok' ? icon('check', 11) : state === 'miss' ? '✕' : '?';
+    return `<span class="chip ${cls}">${mark} ${label}${state === 'unk' ? ': unknown' : ''}</span>`;
+  }
+  function renderList() {
+    const fits = (h) => [...required].every((k) => h.codes[k] === 'ok');
+    const sorted = SAMPLE.hotels.map((h, i) => ({ h, i })).sort((a, b) => fits(b.h) - fits(a.h));
+    const n = SAMPLE.hotels.filter(fits).length;
+    document.getElementById('count').textContent = `${n} of ${SAMPLE.hotels.length} fit`;
+    document.getElementById('list').innerHTML = sorted.map(({ h, i }) => {
+      const ok = fits(h);
+      const sl = shortlist.has(h.id);
+      return `<article class="card hotel ${h.top && ok ? 'top' : ''}" style="${ok ? '' : 'opacity:.62'}">
+        <div class="hotel-top">
+          <div>
+            <div class="row" style="gap:8px"><span class="badge-num" style="width:26px;height:26px;border-radius:8px;font-size:11px">${i + 1}</span>
+            ${h.top && ok ? '<span class="chip ok">Best fit for this day</span>' : ok ? '' : '<span class="chip miss">Missing a must-have</span>'}</div>
+            <h3 class="hotel-name mt8">${esc(h.name)} <span class="sample-tag">sample</span></h3>
+          </div>
+          <div class="hotel-rate"><span class="num">$${h.rate}</span><small>per night, sample</small></div>
+        </div>
+        <div class="fit">
+          <div><b>${h.walk} min</b><span>walk to venue</span></div>
+          <div><b>${h.checkout}</b><span>checkout</span></div>
+          <div><b>${h.dayroom === 'unknown' ? '?' : h.dayroom === 'none' ? 'None' : h.dayroom}</b><span>day room from</span></div>
+        </div>
+        <div class="chips mt12">${Object.entries(CODES).map(([k, l]) => chip(h.codes[k], l)).join('')}</div>
+        <p class="why">${h.why}</p>
+        <div class="btn-row mt12">
+          <button class="btn btn-sm ${sl ? 'btn-primary' : 'btn-ghost'}" data-sl="${h.id}" aria-pressed="${sl}">${sl ? icon('check', 14) + ' Shortlisted' : 'Add to shortlist'}</button>
+          <a class="btn btn-sm btn-ghost" href="rooming.html">Use for rooming</a>
+        </div>
+      </article>`;
+    }).join('<div style="height:10px"></div>');
+  }
+
+  document.getElementById('filters').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    required.has(b.dataset.k) ? required.delete(b.dataset.k) : required.add(b.dataset.k);
+    renderFilters(); renderList();
+  });
+  document.getElementById('list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sl]'); if (!b) return;
+    const id = b.dataset.sl;
+    shortlist.has(id) ? shortlist.delete(id) : shortlist.add(id);
+    renderList();
+    NA.toast(shortlist.has(id) ? 'Added to shortlist' : 'Removed from shortlist');
+  });
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    const rows = [['SAMPLE DATA: Nomadic AI shortlist'], ['hotel', 'walk_min', 'checkout', 'day_room_from', 'rate_usd', ...Object.keys(CODES)]];
+    SAMPLE.hotels.filter((h) => shortlist.has(h.id)).forEach((h) => rows.push([h.name + ' (sample)', h.walk, h.checkout, h.dayroom, h.rate, ...Object.keys(CODES).map((k) => h.codes[k])]));
+    NA.download('nomadic-shortlist-SAMPLE.csv', rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n'));
+    NA.toast(`Shortlist exported: ${shortlist.size} hotel${shortlist.size === 1 ? '' : 's'} (sample CSV)`);
+  });
+
+  renderFilters(); renderList();
+  NA.footer();
+})();
+</script>
+</body>
+</html>

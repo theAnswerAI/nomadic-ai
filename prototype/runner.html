@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Virtual runner (sample)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <section class="section reveal d1" style="margin-top:4px">
+    <div class="seg" id="kind" role="tablist">
+      <button class="active" data-k="courier" role="tab" aria-selected="true">Courier run<small>Pick up here, drop there</small></button>
+      <button data-k="store" role="tab" aria-selected="false">Store order<small>Pre-filled cart handoff</small></button>
+    </div>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="card card-pad" id="req"></div>
+  </section>
+
+  <section class="section reveal d3">
+    <div class="section-head"><h2 class="h2">How the pick was made</h2></div>
+    <div class="weights" id="weights"></div>
+    <p class="sub mt8" style="padding:0 6px;font-size:12px">Each option is scored 0–100 on cost, ETA against the needed-by time, item fit, and distance. Weights are shown here, not hidden.</p>
+    <div class="card mt12" id="options"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2 class="h2">Status</h2><span class="sub">Sample tracking</span></div>
+    <div class="card card-pad"><div class="steps" id="steps"></div></div>
+    <div class="btn-row mt12" id="actions"></div>
+    <div class="note mt12" id="caveat"></div>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { esc, icon } = NA;
+  const R = SAMPLE.runner, P = SAMPLE.personById;
+  NA.topbar({ title: 'Virtual runner', meta: 'Sat Dec 12 · Enterprise Center', back: 'index.html?day=dec12' });
+  NA.tabbar('');
+  let kind = 'courier', payer = 'master';
+
+  const W = R.weights;
+  document.getElementById('weights').innerHTML = [['Cost', W.cost], ['ETA', W.eta], ['Item fit', W.fit], ['Distance', W.distance]]
+    .map(([l, w]) => `<div><b>${w}%</b><span>${l}</span></div>`).join('');
+
+  function render() {
+    const q = R[kind];
+    document.querySelectorAll('#kind button').forEach((b) => { b.classList.toggle('active', b.dataset.k === kind); b.setAttribute('aria-selected', b.dataset.k === kind); });
+    document.getElementById('req').innerHTML = `
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><h1 class="h2">${esc(q.title)} <span class="sample-tag">sample</span></h1>
+        <p class="sub mt8">For ${esc(P(q.requester).name)} (${esc(P(q.requester).role)}) · needed by <b style="color:var(--off-white);font-weight:500">${q.needed}</b></p></div>
+      </div>
+      <div class="inset mt12">${q.items.map((i) => `<div class="row" style="justify-content:space-between;padding:4px 0"><span style="font-size:13px">${i.qty}× ${esc(i.name)}</span><span class="chip">${i.cat}</span></div>`).join('')}</div>
+      <div class="t-sub mt12">${kind === 'courier' ? `From ${esc(q.from)}<br>` : ''}To ${esc(q.to)}</div>
+      <div class="row mt12" style="gap:6px"><span class="t-sub">Charge to</span>
+        <button class="chip chip-btn ${payer === 'master' ? 'ok' : ''}" data-payer="master">Tour account</button>
+        <button class="chip chip-btn ${payer === 'req' ? 'ok' : ''}" data-payer="req">Requester</button></div>`;
+
+    document.getElementById('options').innerHTML = q.candidates.map((c) => `
+      <div class="option ${c.pick ? 'pick' : ''}">
+        <div class="row" style="justify-content:space-between">
+          <div class="h3">${esc(c.svc)} ${c.pick ? '<span class="chip ok" style="margin-left:6px">Recommended</span>' : ''}</div>
+          <div class="num" style="font-size:20px;color:${c.pick ? 'var(--steel)' : 'var(--muted)'}">${c.score}</div>
+        </div>
+        <div class="bar"><span style="width:${c.score}%"></span></div>
+        <div class="factors">
+          <div><b>$${c.cost.toFixed(2)}</b>cost</div><div><b>${c.eta} min</b>ETA</div><div><b>${c.fit}</b>item fit</div><div><b>${c.dist} mi</b>distance</div>
+        </div>
+        <p class="why" style="margin-top:8px">${esc(c.note)}</p>
+      </div>`).join('');
+
+    document.getElementById('steps').innerHTML = q.status.map((s) => `
+      <div class="step ${s.st}"><i></i><span class="t-main" style="font-size:13px">${esc(s.s)}</span><span class="t-sub">${s.t}</span></div>`).join('');
+
+    document.getElementById('actions').innerHTML = kind === 'courier'
+      ? `<button class="btn btn-ghost" data-act="Courier request cancelled (sample)">Cancel run</button><button class="btn btn-primary" data-act="Tracking link shared with ${esc(P(q.requester).name)} (sample)">Share tracking</button>`
+      : `<button class="btn btn-ghost" data-act="Switched to Instacart handoff (sample)">Use Instacart</button><button class="btn btn-primary" data-act="Pre-filled Walmart cart opened (sample, nothing ordered)">Open pre-filled cart</button>`;
+    document.getElementById('caveat').innerHTML = kind === 'courier'
+      ? '<strong>Courier runs</strong> use the Uber Direct and DoorDash Drive APIs, which need partner approval. Delivery radius can rule out rural venues. The production entrance here is unverified in venue intel.'
+      : '<strong>Store orders</strong> are a handoff: Nomadic AI builds the cart and opens it in the store\'s app or site, and the requester places the order. Direct store integrations come later.';
+  }
+
+  document.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-k]'), p = e.target.closest('[data-payer]'), a = e.target.closest('[data-act]');
+    if (k) { kind = k.dataset.k; render(); }
+    if (p) { payer = p.dataset.payer; render(); NA.toast(payer === 'master' ? 'Charging to tour account' : 'Charging to requester'); }
+    if (a) NA.toast(a.dataset.act);
+  });
+  render();
+  NA.footer();
+})();
+</script>
+</body>
+</html>
