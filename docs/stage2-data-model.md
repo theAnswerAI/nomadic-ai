@@ -72,3 +72,5 @@ Stage 2 has **no live booking API**. A `Stay` moves `recommended → shortlisted
 
 - **In:** pasted routing → `Trip` + `Day[]`; Daysheets / Master Tour exports → `Day.schedule` (`imported_from`).
 - **Out:** rooming list + folio rules + bag list (CSV/PDF, front-desk ready), TM one-sheet per stay. Nomadic AI plugs into those tools rather than replacing them.
+
+> **Stage 3 note:** hotel options in the saved trip carry an optional `road_intel.shopping` (yes / no / unknown) fact for shopping or grocery nearby. It isn't in the Stage 2 schema yet and is additive only: no schema break.

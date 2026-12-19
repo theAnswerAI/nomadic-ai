@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Nomadic AI — Paste a routing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header id="topbar"></header>
+
+  <section class="pad reveal d1">
+    <p class="sub">Step 1 of 3 · routing → hotels → exports</p>
+    <h1 class="h1 mt8">Paste a routing</h1>
+    <p class="body-pale mt8">Paste a schedule as text, CSV or TSV (or upload a file). The parser runs in your browser, matches stops to our 13 sourced venues, and keeps any line it can't read so you can fix it.</p>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="card card-pad">
+      <div class="field-label">Trip type</div>
+      <div class="seg" id="profileSeg" role="radiogroup" aria-label="Trip type"></div>
+      <div class="grid2 mt12">
+        <label class="field" style="grid-column:1/-1"><span>Trip name</span><input class="input" id="tripName" placeholder="e.g. Spring arena run"></label>
+        <label class="field"><span>Rate cap (USD / night, optional)</span><input class="input" id="rateCap" type="number" min="0" inputmode="numeric" placeholder="No cap"></label>
+        <label class="field"><span>Party size · rooms</span><span class="row" style="gap:6px"><input class="input" id="partySize" type="number" min="0" inputmode="numeric" aria-label="Party size"><input class="input" id="roomCount" type="number" min="0" inputmode="numeric" aria-label="Rooms"></span></label>
+      </div>
+      <label class="toggle mt8"><span><span class="t-main" style="display:block">Travelling with a bus / truck / trailer</span><span class="t-sub">Turns the bus-parking factor on in hotel scoring</span></span><input type="checkbox" id="hasBus"><span class="switch"></span></label>
+    </div>
+  </section>
+
+  <section class="section reveal d2">
+    <div class="section-head"><h2 class="h2">Your schedule</h2><span class="sub" id="fmtHint">Text or CSV / TSV, auto-detected</span></div>
+    <div class="card card-pad">
+      <div class="field-label">One-tap samples</div>
+      <div class="pill-scroll" id="samples"></div>
+      <textarea class="textarea mt12" id="paste" spellcheck="false" aria-label="Paste routing" placeholder="Thu Dec 10 - Nashville, TN - Bridgestone Arena - Show - Load-in 08:00&#10;12/11 St. Louis MO - Day off&#10;Sat 12/12 | St. Louis | Enterprise Center | Show | Bus&#10;&#10;or CSV: date,city,state,venue,type,travel,load_in,show,load_out"></textarea>
+      <div class="btn-row mt12">
+        <label class="btn btn-ghost file-btn">Upload CSV / TSV<input type="file" id="file" accept=".csv,.tsv,.txt,text/csv,text/plain" aria-label="Upload CSV, TSV or text file"></label>
+        <button class="btn btn-primary" id="parseBtn">Read routing</button>
+      </div>
+      <p class="sub mt8" style="font-size:11.5px">Dates like <i>Thu Dec 10</i>, <i>12/11</i>, <i>2026-12-10</i>, <i>10-Dec</i>. Separators <i>-  |  ,</i> or tab. Codes like NYC, LA, NSH, STL, CHI, DC. Times like <i>Load-in 08:00</i>, <i>Call 06:00</i>, <i>Show 8:30pm</i>.</p>
+    </div>
+  </section>
+
+  <section class="section reveal d3">
+    <div class="section-head"><h2 class="h2" id="reviewTitle">Review stops</h2><button class="link sub" id="reloadSaved" style="color:var(--steel)">Load saved trip</button></div>
+    <div class="count-row" id="counts" style="padding:0 6px 10px"></div>
+    <div id="stops"></div>
+    <button class="btn btn-ghost btn-block mt12" id="addStop">+ Add stop</button>
+  </section>
+
+  <section class="section">
+    <button class="btn btn-primary btn-block" id="buildBtn">Build &amp; Save Trip</button>
+    <p class="sub mt8" style="text-align:center;font-size:12px">Saves in this browser and opens the Day view. Real hotels attach automatically to stops at our 13 venues.</p>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/venues-data.js"></script>
+<script src="js/hotels-data.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/scoring.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+<script>
+(function () {
+  const { icon, esc } = NA;
+  const Store = NomadicStore, Parser = NomadicParser;
+  const V = NOMADIC_VENUES;
+  NA.topbar({ title: 'Paste a routing', meta: 'Text · CSV · TSV · sample runs', back: 'index.html' });
+  NA.tabbar('');
+
+  document.getElementById('addStop').innerHTML = `${icon('plus', 15)} Add stop`;
+
+  const trip = Store.load();
+  const PROFILES = Store.PROFILES;
+  const TYPES = Store.TYPE_LABEL, MODES = Store.MODE_LABEL;
+  const settings = {
+    name: trip.is_sample ? '' : trip.name,
+    industry_profile: trip.industry_profile,
+    has_bus_or_truck: trip.has_bus_or_truck,
+    rate_cap_usd: trip.rate_cap_usd,
+    party_size: trip.party_size, room_count: trip.room_count,
+  };
+  let stops = [];
+  let parsedInfo = null;
+
+  /* ---------- settings ---------- */
+  function renderSettings() {
+    document.getElementById('profileSeg').innerHTML = Object.entries(PROFILES).map(([k, l]) =>
+      `<button role="radio" aria-checked="${k === settings.industry_profile}" class="${k === settings.industry_profile ? 'active' : ''}" data-p="${k}">${l.replace('/', '/<wbr>')}</button>`).join('');
+    document.getElementById('tripName').value = settings.name || '';
+    document.getElementById('rateCap').value = settings.rate_cap_usd || '';
+    document.getElementById('partySize').value = settings.party_size || '';
+    document.getElementById('roomCount').value = settings.room_count || '';
+    document.getElementById('hasBus').checked = !!settings.has_bus_or_truck;
+  }
+  document.getElementById('profileSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-p]'); if (!b) return;
+    settings.industry_profile = b.dataset.p;
+    if (b.dataset.p === 'convention') settings.has_bus_or_truck = false;
+    renderSettings();
+  });
+  document.getElementById('tripName').addEventListener('input', (e) => { settings.name = e.target.value; });
+  document.getElementById('rateCap').addEventListener('input', (e) => { settings.rate_cap_usd = e.target.value ? +e.target.value : null; });
+  document.getElementById('partySize').addEventListener('input', (e) => { settings.party_size = +e.target.value || 0; });
+  document.getElementById('roomCount').addEventListener('input', (e) => { settings.room_count = +e.target.value || 0; });
+  document.getElementById('hasBus').addEventListener('change', (e) => { settings.has_bus_or_truck = e.target.checked; });
+
+  /* ---------- samples ---------- */
+  const SAMPLE_KEYS = [['touring', 'Sample run (touring)'], ['film', 'Film shoot'], ['convention', 'Convention week'], ['touring_csv', 'Touring CSV'], ['messy', 'Messy test']];
+  document.getElementById('samples').innerHTML = SAMPLE_KEYS.map(([k, l]) => `<button class="pill" data-s="${k}">${l}</button>`).join('');
+  document.getElementById('samples').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    const s = Parser.SAMPLES[b.dataset.s];
+    document.getElementById('paste').value = s.text;
+    settings.industry_profile = s.profile;
+    settings.has_bus_or_truck = s.has_bus;
+    renderSettings();
+    runParse(true);
+  });
+
+  /* ---------- parse ---------- */
+  function fromParsed(s, i, arr) {
+    const prev = arr[i - 1];
+    const needs = s.type === 'travel' ? !prev || prev.city !== s.city : true;
+    return {
+      iso: s.date || '', city: s.city || '', region: s.region || '', type: s.type, travel: s.travel || 'none',
+      venue_id: s.match.venue_id || null, match_status: s.match.status, candidates: s.match.candidates || [],
+      custom_base: s.custom_base ? { ...s.custom_base } : null, needs_hotel: needs,
+      times: { arrival: s.times.arrival || '', load_in: s.times.load_in || '', show: s.times.show || '', load_out: s.times.load_out || '', checkout: s.times.checkout || '' },
+      raw: s.raw, needs_look: s.needs_look, issues: s.issues || [], notes: s.notes || '',
+    };
+  }
+  function fromTrip(t) {
+    return t.days.map((d) => ({
+      iso: d.iso || '', city: d.city, region: d.region, type: d.type, travel: d.travel, venue_id: d.venue_id,
+      match_status: d.venue_id ? 'matched' : d.match_status || 'custom', candidates: d.candidates || [], custom_base: d.custom_base ? { ...d.custom_base } : null,
+      needs_hotel: d.needs_hotel, times: { ...d.times }, raw: d.raw || '', needs_look: false, issues: [], notes: d.notes || '', from_day_id: d.id,
+    }));
+  }
+  function runParse(fromSample) {
+    const text = document.getElementById('paste').value;
+    if (!text.trim()) { NA.toast('Paste a schedule first, or tap a sample'); return; }
+    const r = Parser.parse(text, { profile: settings.industry_profile, venues: V });
+    parsedInfo = r;
+    if (r.name && (!settings.name || fromSample)) settings.name = r.name;
+    if (!settings.name) settings.name = 'My trip';
+    stops = r.stops.map(fromParsed);
+    renderSettings();
+    document.getElementById('fmtHint').textContent = r.format === 'csv' ? 'Read as CSV / TSV' : 'Read as text';
+    document.getElementById('reviewTitle').textContent = 'Review parsed stops';
+    render();
+    NA.toast(`Read ${r.counts.total} stop${r.counts.total === 1 ? '' : 's'}${r.counts.needs_look ? ` · ${r.counts.needs_look} need a look` : ''}`);
+    document.getElementById('counts').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  document.getElementById('parseBtn').addEventListener('click', () => runParse(false));
+  document.getElementById('file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    document.getElementById('paste').value = await NA.readFile(f);
+    e.target.value = '';
+    runParse(false);
+  });
+  document.getElementById('reloadSaved').addEventListener('click', () => {
+    stops = fromTrip(Store.load()); parsedInfo = null;
+    document.getElementById('reviewTitle').textContent = 'Your saved trip';
+    render(); NA.toast('Loaded the saved trip for editing');
+  });
+
+  /* ---------- review list ---------- */
+  const vName = (id) => (V.find((v) => v.id === id) || {}).official_name || id;
+  function statusChip(s) {
+    if (s.needs_look) return `<span class="chip gold">Needs a look</span>`;
+    if (s.venue_id && s.match_status === 'suggested') return `<span class="chip slate">Suggested, confirm</span>`;
+    if (s.venue_id) return `<span class="chip ok">${icon('check', 11)} Sourced venue</span>`;
+    if (s.match_status === 'choose') return `<span class="chip gold">Pick a venue</span>`;
+    if (s.city || (s.custom_base && s.custom_base.name)) return `<span class="chip unk">Intel not in dataset yet</span>`;
+    return `<span class="chip unk">No base</span>`;
+  }
+  function venueOptions(s) {
+    const cands = new Set(s.candidates || []);
+    const ordered = [...V.filter((v) => cands.has(v.id)), ...V.filter((v) => !cands.has(v.id))];
+    return `<option value="">${s.match_status === 'choose' ? 'City only / custom base' : 'Custom base (not in our 13)'}</option>` +
+      ordered.map((v) => `<option value="${v.id}" ${v.id === s.venue_id ? 'selected' : ''}>${esc(v.official_name)} · ${esc(v.address.city)}</option>`).join('');
+  }
+  function stopCard(s, i) {
+    const look = s.needs_look, choose = !s.venue_id && s.match_status === 'choose';
+    const T = NomadicScoring.termsFor(settings.industry_profile);
+    return `<article class="card stop-card ${look ? 'look' : ''} ${choose ? 'choose' : ''}" data-i="${i}">
+      <div class="stop-head">
+        <div class="row" style="gap:8px;min-width:0"><span class="stop-num">#${i + 1}</span>${statusChip(s)}</div>
+        <div class="row" style="gap:5px">
+          <button class="icon-btn" data-act="up" aria-label="Move stop up" ${i === 0 ? 'disabled' : ''}>${icon('up', 15)}</button>
+          <button class="icon-btn" data-act="down" aria-label="Move stop down" ${i === stops.length - 1 ? 'disabled' : ''}>${icon('down', 15)}</button>
+          <button class="icon-btn danger" data-act="del" aria-label="Delete stop">${icon('trash', 15)}</button>
+        </div>
+      </div>
+      ${look ? `<div class="warn mt8"><strong>Needs a look:</strong> ${esc(s.issues.join(' · '))}. Kept so nothing is lost; fix the fields below or delete it.</div>` : ''}
+      ${s.raw ? `<div class="stop-raw">${esc(s.raw)}</div>` : ''}
+      ${choose ? `<div class="picker"><div class="t-sub" style="color:var(--slate-light)">${esc(s.city)} has ${s.candidates.length} venues in our data. Which one?</div>
+        <div class="chips">${s.candidates.map((id) => `<button class="chip chip-btn" data-pick="${id}">${esc(vName(id))}</button>`).join('')}<button class="chip chip-btn unk" data-pick="">City only</button></div></div>` : ''}
+      ${s.venue_id && s.match_status === 'suggested' ? `<div class="picker"><div class="t-sub" style="color:var(--slate-light)">Only venue we have in ${esc(s.city)}: <b style="color:var(--off-white);font-weight:500">${esc(vName(s.venue_id))}</b></div>
+        <div class="chips"><button class="chip chip-btn ok" data-pick="${s.venue_id}">${icon('check', 11)} Confirm</button><button class="chip chip-btn unk" data-pick="">City only</button></div></div>` : ''}
+      ${!s.venue_id && s.match_status === 'custom' && s.candidates.length ? `<div class="picker"><div class="t-sub" style="color:var(--slate-light)">Not one of our venues. Or did you mean:</div>
+        <div class="chips">${s.candidates.map((id) => `<button class="chip chip-btn" data-pick="${id}">${esc(vName(id))}</button>`).join('')}</div></div>` : ''}
+      <div class="grid2 mt12">
+        <label class="field"><span>Date</span><input class="input input-sm" type="date" data-f="iso" value="${esc(s.iso)}"></label>
+        <label class="field"><span>Day type</span><select class="select input-sm" data-f="type">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field"><span>City</span><input class="input input-sm" data-f="city" value="${esc(s.city)}" placeholder="City"></label>
+        <label class="field"><span>State / region</span><input class="input input-sm" data-f="region" value="${esc(s.region)}" placeholder="e.g. TN" maxlength="3"></label>
+        <label class="field" style="grid-column:1/-1"><span>Venue / base</span><select class="select input-sm" data-f="venue_id">${venueOptions(s)}</select></label>
+        ${!s.venue_id ? `<label class="field" style="grid-column:1/-1"><span>Custom base name (venue, set, convention center, office)</span><input class="input input-sm" data-f="base_name" value="${esc((s.custom_base && s.custom_base.name) || '')}" placeholder="${esc(s.city ? s.city + ' base' : 'Base name')}"></label>` : ''}
+        <label class="field"><span>Travel</span><select class="select input-sm" data-f="travel">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${k === s.travel ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="toggle" style="padding:18px 0 0"><span class="t-sub" style="color:var(--off-white)">Needs hotel</span><input type="checkbox" data-f="needs_hotel" ${s.needs_hotel ? 'checked' : ''}><span class="switch"></span></label>
+      </div>
+      <div class="grid2 mt8">
+        <label class="field"><span>Arrival</span><input class="input input-sm" type="time" data-t="arrival" value="${esc(s.times.arrival)}"></label>
+        <label class="field"><span>${esc(T.load_in)}</span><input class="input input-sm" type="time" data-t="load_in" value="${esc(s.times.load_in)}"></label>
+        <label class="field"><span>${esc(T.show)}</span><input class="input input-sm" type="time" data-t="show" value="${esc(s.times.show)}"></label>
+        <label class="field"><span>${esc(T.load_out)}</span><input class="input input-sm" type="time" data-t="load_out" value="${esc(s.times.load_out)}"></label>
+      </div>
+    </article>`;
+  }
+  function render() {
+    const c = { total: stops.length, venue: stops.filter((s) => s.venue_id).length, choose: stops.filter((s) => !s.venue_id && s.match_status === 'choose').length, custom: stops.filter((s) => !s.venue_id && s.match_status !== 'choose' && !s.needs_look).length, look: stops.filter((s) => s.needs_look).length };
+    document.getElementById('counts').innerHTML = stops.length ? [
+      `<span class="chip">${c.total} stop${c.total === 1 ? '' : 's'}</span>`,
+      c.venue ? `<span class="chip ok">${c.venue} at sourced venues</span>` : '',
+      c.choose ? `<span class="chip gold">${c.choose} pick a venue</span>` : '',
+      c.custom ? `<span class="chip unk">${c.custom} custom base${c.custom === 1 ? '' : 's'}</span>` : '',
+      c.look ? `<span class="chip gold">${c.look} need${c.look === 1 ? 's' : ''} a look</span>` : '',
+    ].join('') : '';
+    document.getElementById('stops').innerHTML = stops.length ? stops.map(stopCard).join('') :
+      `<div class="note"><strong>No stops yet.</strong> Paste a schedule above and tap <b>Read routing</b>, tap a sample, or add a stop by hand.</div>`;
+  }
+
+  function rematch(s) {
+    const name = s.custom_base && s.custom_base.name;
+    const m = Parser.matchVenue({ venueText: name && !/ base$/.test(name) ? name : '', city: s.city }, V);
+    s.match_status = m.status; s.candidates = m.candidates;
+    if (m.status === 'matched') { s.venue_id = m.venue_id; s.custom_base = null; }
+    else if (m.status === 'suggested') s.venue_id = m.venue_id;
+    else s.venue_id = null;
+    if (!s.venue_id && s.city) s.custom_base = { name: name || `${s.city} base`, city: s.city, region: s.region, kind: Parser.PROFILE_BASE_KIND[settings.industry_profile] };
+  }
+  function refreshLook(s) {
+    s.issues = [];
+    if (!s.iso) s.issues.push('No date');
+    if (!s.city && !s.venue_id) s.issues.push('No city or venue');
+    s.needs_look = s.issues.length > 0;
+  }
+
+  const list = document.getElementById('stops');
+  list.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-i]'); if (!card) return;
+    const i = +card.dataset.i, s = stops[i];
+    const act = e.target.closest('[data-act]');
+    const pick = e.target.closest('[data-pick]');
+    if (act) {
+      const a = act.dataset.act;
+      if (a === 'del') { stops.splice(i, 1); NA.toast('Stop removed'); }
+      if (a === 'up' && i > 0) [stops[i - 1], stops[i]] = [stops[i], stops[i - 1]];
+      if (a === 'down' && i < stops.length - 1) [stops[i + 1], stops[i]] = [stops[i], stops[i + 1]];
+      render();
+    } else if (pick) {
+      const id = pick.dataset.pick;
+      if (id) { s.venue_id = id; s.match_status = 'matched'; s.custom_base = null; const v = V.find((x) => x.id === id); if (!s.city) s.city = v.address.city; if (!s.region) s.region = v.address.region; }
+      else { s.venue_id = null; s.match_status = 'custom'; s.candidates = []; s.custom_base = { name: `${s.city} (city only)`, city: s.city, region: s.region, kind: Parser.PROFILE_BASE_KIND[settings.industry_profile] }; }
+      refreshLook(s); render();
+    }
+  });
+  list.addEventListener('input', (e) => {
+    const card = e.target.closest('[data-i]'); if (!card) return;
+    const s = stops[+card.dataset.i];
+    const f = e.target.dataset.f, t = e.target.dataset.t;
+    if (t) s.times[t] = e.target.value;
+    else if (f === 'base_name') { s.custom_base = { ...(s.custom_base || {}), name: e.target.value, city: s.city, region: s.region, kind: (s.custom_base && s.custom_base.kind) || Parser.PROFILE_BASE_KIND[settings.industry_profile] }; }
+    else if (f === 'city' || f === 'region') s[f] = f === 'region' ? e.target.value.toUpperCase() : e.target.value;
+  });
+  list.addEventListener('change', (e) => {
+    const card = e.target.closest('[data-i]'); if (!card) return;
+    const s = stops[+card.dataset.i];
+    const f = e.target.dataset.f;
+    if (f === 'iso') { s.iso = e.target.value; refreshLook(s); render(); }
+    else if (f === 'type' || f === 'travel') s[f] = e.target.value;
+    else if (f === 'needs_hotel') s.needs_hotel = e.target.checked;
+    else if (f === 'venue_id') {
+      s.venue_id = e.target.value || null;
+      if (s.venue_id) { const v = V.find((x) => x.id === s.venue_id); s.match_status = 'matched'; s.custom_base = null; if (!s.city) s.city = v.address.city; if (!s.region) s.region = v.address.region; }
+      else { s.match_status = 'custom'; s.custom_base = { name: s.city ? `${s.city} base` : '', city: s.city, region: s.region, kind: Parser.PROFILE_BASE_KIND[settings.industry_profile] }; }
+      refreshLook(s); render();
+    } else if (f === 'city') {
+      const c = Parser.parseCityCell(s.city);
+      if (c.city) { s.city = c.city; if (c.region && !s.region) s.region = c.region; }
+      if (!s.venue_id || s.match_status === 'suggested') rematch(s);
+      refreshLook(s); render();
+    } else if (f === 'base_name' && !s.venue_id) {
+      const hit = Parser.findVenue(e.target.value, V);
+      if (hit) { s.venue_id = hit.id; s.match_status = 'matched'; s.custom_base = null; refreshLook(s); render(); NA.toast(`Matched to ${vName(hit.id)}`); }
+    }
+  });
+  document.getElementById('addStop').addEventListener('click', () => {
+    const last = stops[stops.length - 1];
+    stops.push({ iso: last && last.iso ? Store.addDays(last.iso, 1) : '', city: last ? last.city : '', region: last ? last.region : '', type: 'off', travel: last ? last.travel : 'none',
+      venue_id: last ? last.venue_id : null, match_status: last && last.venue_id ? 'matched' : 'custom', candidates: [], custom_base: last && last.custom_base ? { ...last.custom_base } : null,
+      needs_hotel: true, times: { arrival: '', load_in: '', show: '', load_out: '', checkout: '' }, raw: '', needs_look: false, issues: [], notes: '' });
+    refreshLook(stops[stops.length - 1]);
+    render();
+    list.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  document.getElementById('buildBtn').addEventListener('click', () => {
+    if (!stops.length) { NA.toast('Add or paste at least one stop first'); return; }
+    stops.forEach((s) => { if (!s.venue_id && !(s.custom_base && s.custom_base.name) && s.city) s.custom_base = { name: `${s.city} base`, city: s.city, region: s.region, kind: Parser.PROFILE_BASE_KIND[settings.industry_profile] }; });
+    const t = Store.buildTrip({ ...settings, name: settings.name || 'My trip' }, stops, Store.load());
+    Store.save(t);
+    const look = stops.filter((s) => s.needs_look).length;
+    NA.toast(`Trip saved: ${t.days.length} stops${look ? ` (${look} still need a look)` : ''}`);
+    setTimeout(() => { location.href = `index.html?day=${encodeURIComponent(t.active_day_id || '')}`; }, 450);
+  });
+
+  renderSettings();
+  stops = fromTrip(trip);
+  document.getElementById('reviewTitle').textContent = trip.is_sample ? 'Current stops (sample trip)' : 'Your saved trip';
+  render();
+  NA.footer();
+})();
+</script>
+</body>
+</html>

@@ -65,14 +65,47 @@
 
 <script src="js/data.js"></script>
 <script src="js/venues-data.js"></script>
+<script src="js/hotels-data.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/scoring.js"></script>
+<script src="js/store.js"></script>
 <script src="js/app.js"></script>
 <script>
 (function () {
   const { qs, esc } = NA;
   const dayId = qs('day');
-  const v = NOMADIC_VENUES.find((x) => x.id === qs('v')) || NOMADIC_VENUES.find((x) => x.id === 'enterprise-center');
+  const trip = NomadicStore.load();
+  const tripDay = dayId ? trip.days.find((d) => d.id === dayId) || null : null;
+
+  /* Custom base (not one of the 13 sourced venues): render an honest "not in dataset" card instead of crashing. */
+  if (!qs('v') && tripDay && !tripDay.venue_id) {
+    const base = NomadicStore.baseOf(tripDay);
+    NA.topbar({ title: 'Base', meta: `${tripDay.date} · ${tripDay.city}`, back: `index.html?day=${tripDay.id}` });
+    NA.tabbar('venue');
+    document.getElementById('vKicker').textContent = `${NomadicStore.KIND_LABEL[base.kind] || 'Base'} · ${[tripDay.city, tripDay.region].filter(Boolean).join(', ') || 'City not set'}`;
+    document.getElementById('vName').textContent = base.name;
+    document.getElementById('vAddr').textContent = base.address || '';
+    document.querySelectorAll('.app > section').forEach((sec, i) => { if (i > 0) sec.remove(); });
+    const sec = document.createElement('section');
+    sec.className = 'section reveal d2';
+    const nH = tripDay.hotels.length;
+    sec.innerHTML = `<div class="card card-pad">
+        <div class="row" style="justify-content:space-between;align-items:baseline"><h2 class="h3">How much we actually know</h2><span class="chip unk">Intel not in dataset yet</span></div>
+        <div class="ledger mt12"><span class="unk" style="flex:1"></span></div>
+        <p class="sub mt12" style="font-size:12px">This base isn't one of our 13 sourced venues, so there are no verified parking, drop-off or load-in facts on file, and nothing is estimated. Hotel scoring still works from the hotel facts you enter.</p>
+      </div>
+      <div class="note mt12"><strong>${nH ? `${nH} hotel option${nH === 1 ? '' : 's'} on this stop.` : 'No hotel options yet.'}</strong> Add hotels you know (or import a hotel CSV) on the Stays screen; they score the same way as hotels near our sourced venues.</div>
+      <div class="btn-row mt12"><a class="btn btn-primary" href="search.html?day=${tripDay.id}">Stays for this stop</a><a class="btn btn-ghost" href="routing.html">Edit routing</a></div>
+      <div class="section-head mt16" style="padding:0 4px"><h2 class="h2">Venues on file</h2><span class="sub">13 sourced records</span></div>
+      <div class="chips" style="padding:0 4px">${NOMADIC_VENUES.map((o) => `<a class="chip chip-btn" href="venue.html?v=${o.id}">${esc(o.official_name)}</a>`).join('')}</div>`;
+    document.querySelector('.app').appendChild(sec);
+    NA.footer();
+    return;
+  }
+
+  const v = NOMADIC_VENUES.find((x) => x.id === qs('v')) || (tripDay && NOMADIC_VENUES.find((x) => x.id === tripDay.venue_id)) || NOMADIC_VENUES.find((x) => x.id === 'enterprise-center');
   const srcIdx = Object.fromEntries(v.sources.map((s, i) => [s.id, i + 1]));
-  const day = SAMPLE.days.find((d) => d.id === dayId) || SAMPLE.days.find((d) => d.venue_id === v.id && d.type === 'show');
+  const day = (tripDay && tripDay.venue_id === v.id ? tripDay : null) || trip.days.find((d) => d.venue_id === v.id && d.type === 'show') || trip.days.find((d) => d.venue_id === v.id);
 
   NA.topbar({ title: 'Venue intel', meta: day ? `${day.date} · ${day.city}` : v.address.city, back: day ? `index.html?day=${day.id}` : 'index.html' });
   NA.tabbar('venue');

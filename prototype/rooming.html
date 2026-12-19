@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Nomadic AI — Rooming list and bag tags (sample)</title>
+<title>Nomadic AI — Rooming list and bag tags</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
@@ -15,7 +15,7 @@
   <section class="section reveal d1" style="margin-top:4px">
     <div class="card card-pad">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div>
+        <div style="min-width:0">
           <h1 class="h2" id="hotel"></h1>
           <p class="sub mt8" id="nights"></p>
         </div>
@@ -27,23 +27,31 @@
         <div><b id="nBags"></b><span>bags tagged</span></div>
       </div>
       <div class="inset mt12">
-        <div class="field-label">Folio rules</div>
-        <div class="fact-v" id="folio"></div>
+        <div class="row" style="justify-content:space-between"><div class="field-label" style="margin:0">Folio rules</div><button class="link sub" id="editFolio" style="color:var(--steel)">Edit</button></div>
+        <div class="fact-v mt8" id="folio"></div>
       </div>
     </div>
+    <div id="sampleWarn"></div>
   </section>
 
   <section class="section reveal d2">
     <div class="seg" role="tablist" id="seg">
-      <button class="active" data-tab="rooms" role="tab" aria-selected="true">Rooming list</button>
+      <button class="active" data-tab="rooms" role="tab" aria-selected="true">Rooms</button>
+      <button data-tab="people" role="tab" aria-selected="false">People</button>
       <button data-tab="tags" role="tab" aria-selected="false">Bag tags</button>
-      <button data-tab="bags" role="tab" aria-selected="false">Hotel bag list</button>
+      <button data-tab="bags" role="tab" aria-selected="false">Bag list</button>
     </div>
   </section>
 
   <section class="section reveal d3" id="tab-rooms" style="margin-top:12px">
     <div class="card" id="rooms"></div>
-    <div class="warn mt12"><strong>Confirm with the desk:</strong> 3 rooms have daytime sleep windows. Ask for quiet high floors, no housekeeping, and blackout rooms, and confirm 14:00 checkout for R5 the day before.</div>
+    <button class="btn btn-ghost btn-block mt12" id="addRoom">+ Add room line</button>
+    <div class="warn mt12" id="desk"></div>
+  </section>
+
+  <section class="section hidden" id="tab-people" style="margin-top:12px">
+    <div class="card" id="people"></div>
+    <button class="btn btn-ghost btn-block mt12" id="addPerson">+ Add guest</button>
   </section>
 
   <section class="section hidden" id="tab-tags" style="margin-top:12px">
@@ -53,89 +61,233 @@
 
   <section class="section hidden" id="tab-bags" style="margin-top:12px">
     <div class="card" id="baglist"></div>
-    <p class="sub mt12" style="padding:0 6px">Tap a bag to mark it delivered. Room numbers are filled in once the hotel assigns rooms.</p>
+    <p class="sub mt12" style="padding:0 6px">Tap a bag to mark it delivered. Room numbers come from each room line once the hotel assigns rooms.</p>
   </section>
 
   <section class="section">
-    <button class="btn btn-primary btn-block" id="exportBtn">Export for the front desk</button>
-    <p class="sub mt8" style="text-align:center;font-size:12px">CSV with rooming list, folio rules and bag list. Works with a Daysheets or Master Tour workflow.</p>
+    <div class="section-head"><h2 class="h2">Export for the front desk</h2></div>
+    <div class="card card-pad">
+      <label class="toggle"><span class="t-sub" style="color:var(--off-white)">Include party_number column</span><input type="checkbox" id="optParty" checked><span class="switch"></span></label>
+      <label class="toggle"><span class="t-sub" style="color:var(--off-white)">Include bag_tags + bag_count columns</span><input type="checkbox" id="optBags" checked><span class="switch"></span></label>
+      <div class="btn-row mt12">
+        <button class="btn btn-sm btn-primary" id="exportBtn">Rooming &amp; Bag-Tag CSV</button>
+        <button class="btn btn-sm btn-ghost" id="bagBtn">Hotel Bag List CSV</button>
+      </div>
+      <div class="btn-row mt8">
+        <button class="btn btn-sm btn-ghost" id="templateBtn">Blank rooming template</button>
+        <button class="btn btn-sm btn-ghost" id="importBtn">Import rooming CSV</button>
+      </div>
+      <p class="sub mt8" style="font-size:11.5px">Clean, labeled CSV (UTF-8 with BOM) for Excel, Google Sheets, or a Daysheets / Master Tour workflow. No claim of a specific import format.</p>
+    </div>
   </section>
 </div>
 
 <script src="js/data.js"></script>
+<script src="js/venues-data.js"></script>
+<script src="js/hotels-data.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/scoring.js"></script>
+<script src="js/store.js"></script>
+<script src="js/exports.js"></script>
 <script src="js/app.js"></script>
 <script>
 (function () {
-  const { esc, icon } = NA;
-  const S = SAMPLE.stay, P = SAMPLE.personById;
-  NA.topbar({ title: 'Rooming and bag tags', meta: `${S.hotel} · ${S.city}`, back: 'index.html?day=dec11' });
+  const { esc, icon, qs } = NA;
+  const Store = NomadicStore, EX = NomadicExports;
+  const trip = Store.load();
+  const day = Store.getDay(trip, qs('day')) || null;
+  const stay = day ? Store.stays(trip).find((s) => s.days.includes(day)) : null;
+  const hotel = day ? Store.selectedHotel(day) : null;
+  const save = () => Store.save(trip);
+  const P = (id) => Store.personById(trip, id);
+
+  NA.topbar({ title: 'Rooming and bag tags', meta: `${hotel ? hotel.name : 'No hotel picked'}${day ? ' · ' + day.city : ''}`, back: day ? `index.html?day=${day.id}` : 'index.html' });
   NA.tabbar('rooming');
 
-  document.getElementById('hotel').innerHTML = `${esc(S.hotel)} <span class="sample-tag">sample</span>`;
-  document.getElementById('nights').textContent = `${S.nights} · conf ${S.confirmation} · cutoff ${S.cutoff} · ${S.rate}`;
-  const peopleInRooms = S.rooms.flatMap((r) => r.occ);
-  const tags = peopleInRooms.flatMap((id) => { const p = P(id); return Array.from({ length: p.bags }, (_, i) => ({ p, n: i + 1, room: S.rooms.find((r) => r.occ.includes(id)).label })); });
-  document.getElementById('nRooms').textContent = S.rooms.length;
-  document.getElementById('nPeople').textContent = peopleInRooms.length;
-  document.getElementById('nBags').textContent = tags.length;
-  document.getElementById('folio').innerHTML = `Master account: <b style="font-weight:500">${esc(S.folio.master)}</b><br>Master covers ${S.folio.covers.join(', ').toLowerCase()}. Incidentals: ${S.folio.incidentals.toLowerCase()}.`;
+  function renderHead() {
+    document.getElementById('hotel').innerHTML = hotel ? `${esc(hotel.name)}${hotel.is_custom ? '' : ` <span class="src-badge">${esc(hotel.source)}</span>`}` :
+      `No hotel selected <a class="chip" href="search.html${day ? '?day=' + day.id : ''}" style="vertical-align:3px">Pick one</a>`;
+    const F = trip.folio;
+    document.getElementById('nights').textContent = [
+      day ? `${day.date} · ${day.city}${day.region ? ', ' + day.region : ''}` : '',
+      stay && stay.check_in ? `${Store.labels(stay.check_in).short} → ${Store.labels(stay.check_out).short} (${stay.nights} night${stay.nights === 1 ? '' : 's'})` : '',
+      F.confirmation ? `conf ${F.confirmation}` : '', F.cutoff ? `cutoff ${F.cutoff}` : '',
+    ].filter(Boolean).join(' · ');
+    const tags = Store.bagTags(trip);
+    document.getElementById('nRooms').textContent = trip.rooms.length;
+    document.getElementById('nPeople').textContent = trip.rooms.reduce((a, r) => a + (r.occ || []).length, 0);
+    document.getElementById('nBags').textContent = tags.length;
+    document.getElementById('folio').innerHTML = `Master account: <b style="font-weight:500">${esc(F.master || '—')}</b><br>Master covers ${esc((F.covers || []).join(', ').toLowerCase() || '—')}. Incidentals: ${esc((F.incidentals || '—').toLowerCase())}.${F.notes ? '<br>' + esc(F.notes) : ''}`;
+    document.getElementById('sampleWarn').innerHTML = trip.sample_flags.people ? `<div class="warn mt12"><strong>SAMPLE people and rooming.</strong> These 10 people are fictional. Edit them, import your rooming CSV, or <button class="link" id="blankList" style="color:var(--gold);text-decoration:underline">start a blank list</button>.</div>` : '';
+    const bl = document.getElementById('blankList');
+    if (bl) bl.addEventListener('click', () => {
+      if (!confirm('Remove all sample people and room lines?')) return;
+      trip.people = []; trip.rooms = []; trip.bag_delivered = []; trip.sample_flags.people = false; trip.sample_flags.rooming = false;
+      trip.folio = { master: '', covers: [], incidentals: '', notes: '', confirmation: '', cutoff: '' };
+      save(); renderAll(); NA.toast('Blank rooming list started');
+    });
+  }
 
-  document.getElementById('rooms').innerHTML = S.rooms.map((r) => `
-    <div class="list-row" style="align-items:flex-start">
-      <span class="badge-num">${r.label}</span>
-      <div class="grow">
-        ${r.occ.map((id) => `<div class="t-main">${esc(P(id).name)} <span class="t-sub">· ${P(id).party_number} · ${esc(P(id).role)}</span></div>`).join('')}
-        <div class="chips mt8">${r.req.map((q) => `<span class="chip ${/Sleep|No housekeeping|Blackout/.test(q) ? 'slate' : ''}">${esc(q)}</span>`).join('')}</div>
-      </div>
-      <div class="right"><div class="t-sub">${r.bed}</div><div class="t-sub" style="color:${r.billing === 'Master' ? 'var(--steel)' : 'var(--muted)'}">${r.billing}</div></div>
-    </div>`).join('');
-
-  document.getElementById('tags').innerHTML = tags.map(({ p, n }) => `
-    <div class="bagtag">
-      <div class="code">${p.party_number}-${n}</div>
-      <div class="who">${esc(p.name)}</div>
-      <div class="meta">${esc(SAMPLE.tour.name)}<br>Bag ${n} of ${p.bags} · ${esc(p.group)}</div>
-      <span class="sample-mark">SAMPLE</span>
-    </div>`).join('');
-
-  const delivered = new Set(['P01-1', 'P01-2', 'P08-1']);
+  function renderRooms() {
+    document.getElementById('rooms').innerHTML = trip.rooms.length ? trip.rooms.map((r, i) => `
+      <button class="list-row" style="align-items:flex-start;width:100%;text-align:left" data-room="${i}">
+        <span class="badge-num">${esc(r.label)}</span>
+        <span class="grow">
+          ${(r.occ || []).map((id) => P(id)).filter(Boolean).map((p) => `<span class="t-main" style="display:block">${esc(p.name)} <span class="t-sub">· ${esc(p.party_number || '')} · ${esc(p.role || '')}</span></span>`).join('') || '<span class="t-sub">No one assigned</span>'}
+          <span class="chips mt8" style="display:flex">${(r.req || []).map((q) => `<span class="chip ${/Sleep|No housekeeping|Blackout/i.test(q) ? 'slate' : ''}">${esc(q)}</span>`).join('')}</span>
+        </span>
+        <span class="right"><span class="t-sub" style="display:block">${esc(r.bed || '')}</span><span class="t-sub" style="display:block;color:${/^Master$/i.test(r.billing) ? 'var(--steel)' : 'var(--muted)'}">${esc(r.billing || '')}</span>
+        <span class="t-sub" style="display:block">${r.hotel_room_number ? 'Rm ' + esc(r.hotel_room_number) : ''}</span><span style="color:var(--steel)">${icon('edit', 13)}</span></span>
+      </button>`).join('') : '<div class="card-pad sub">No room lines yet. Add one, or import a rooming CSV.</div>';
+    const items = EX.deskChecklist(trip, day || { times: {}, type: 'show' }, hotel);
+    document.getElementById('desk').innerHTML = `<strong>Confirm with the desk:</strong><br>${items.map((x) => '☐ ' + esc(x)).join('<br>')}`;
+  }
+  function renderPeople() {
+    const roomOf = (id) => (trip.rooms.find((r) => (r.occ || []).includes(id)) || {}).label;
+    document.getElementById('people').innerHTML = trip.people.length ? trip.people.map((p, i) => `
+      <button class="list-row" style="width:100%;text-align:left" data-person="${i}">
+        <span class="badge-num" style="font-size:11px">${esc(p.party_number || '—')}</span>
+        <span class="grow"><span class="t-main" style="display:block">${esc(p.name)}</span><span class="t-sub">${esc(p.role || '')} · ${esc(p.group || '')} · ${+p.bags || 0} bag${+p.bags === 1 ? '' : 's'}</span></span>
+        <span class="right t-sub">${roomOf(p.id) ? esc(roomOf(p.id)) : '<span class="chip unk">No room</span>'} <span style="color:var(--steel)">${icon('edit', 13)}</span></span>
+      </button>`).join('') : '<div class="card-pad sub">No people yet.</div>';
+  }
+  function renderTags() {
+    document.getElementById('tags').innerHTML = Store.bagTags(trip).map((t) => `
+      <div class="bagtag"><div class="code">${esc(t.code)}</div><div class="who">${esc(t.person.name)}</div>
+      <div class="meta">${esc(trip.name)}<br>Bag ${t.n} of ${t.of} · ${esc(t.person.group || '')} · ${esc(t.room.label)}</div>
+      ${trip.sample_flags.people ? '<span class="sample-mark">SAMPLE</span>' : ''}</div>`).join('') || '<p class="sub" style="padding:0 6px">No bags yet: set a bag count on each guest.</p>';
+  }
   function renderBags() {
-    document.getElementById('baglist').innerHTML = tags.map(({ p, n, room }) => {
-      const code = `${p.party_number}-${n}`, done = delivered.has(code);
-      return `<button class="list-row" style="width:100%;text-align:left" data-code="${code}" aria-pressed="${done}">
-        <span class="badge-num" style="font-size:11px">${code}</span>
-        <span class="grow"><span class="t-main" style="display:block">${esc(p.name)}</span><span class="t-sub">Rooming line ${room} · hotel room # pending</span></span>
+    const delivered = new Set(trip.bag_delivered);
+    document.getElementById('baglist').innerHTML = Store.bagTags(trip).map((t) => {
+      const done = delivered.has(t.code);
+      return `<button class="list-row" style="width:100%;text-align:left" data-code="${esc(t.code)}" aria-pressed="${done}">
+        <span class="badge-num" style="font-size:11px">${esc(t.code)}</span>
+        <span class="grow"><span class="t-main" style="display:block">${esc(t.person.name)}</span><span class="t-sub">Rooming line ${esc(t.room.label)} · ${t.room.hotel_room_number ? 'room ' + esc(t.room.hotel_room_number) : 'hotel room # pending'}</span></span>
         <span class="chip ${done ? 'ok' : 'unk'}">${done ? icon('check', 11) + ' Delivered' : 'Listed to hotel'}</span>
       </button>`;
-    }).join('');
+    }).join('') || '<div class="card-pad sub">No bags tagged yet.</div>';
   }
-  renderBags();
-  document.getElementById('baglist').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-code]'); if (!b) return;
-    delivered.has(b.dataset.code) ? delivered.delete(b.dataset.code) : delivered.add(b.dataset.code);
-    renderBags();
+  function renderAll() { renderHead(); renderRooms(); renderPeople(); renderTags(); renderBags(); }
+
+  /* ---------- edit sheets ---------- */
+  const BEDS = ['King', 'Queen', 'Two queens', 'Any'];
+  const BILLING = ['Master', 'Room + tax to master', 'Own card'];
+  function editRoom(i) {
+    const isNew = i == null;
+    const r = isNew ? { label: `R${trip.rooms.length + 1}`, occ: [], bed: 'King', req: [], billing: 'Master', hotel_room_number: '' } : trip.rooms[i];
+    const body = NA.openSheet(isNew ? 'Add room line' : `Room line ${r.label}`, `
+      <div class="grid2"><label class="field"><span>Room line</span><input class="input" name="label" value="${esc(r.label)}"></label>
+      <label class="field"><span>Hotel room #</span><input class="input" name="num" value="${esc(r.hotel_room_number || '')}" placeholder="when assigned"></label>
+      <label class="field"><span>Bed</span><select class="select" name="bed">${BEDS.map((b) => `<option ${b === r.bed ? 'selected' : ''}>${b}</option>`).join('')}${BEDS.includes(r.bed) || !r.bed ? '' : `<option selected>${esc(r.bed)}</option>`}</select></label>
+      <label class="field"><span>Billing</span><select class="select" name="billing">${BILLING.map((b) => `<option ${b === r.billing ? 'selected' : ''}>${b}</option>`).join('')}${BILLING.includes(r.billing) || !r.billing ? '' : `<option selected>${esc(r.billing)}</option>`}</select></label></div>
+      <label class="field"><span>Requests (separate with ;)</span><input class="input" name="req" value="${esc((r.req || []).join('; '))}" placeholder="Quiet room; Sleep 03:00–11:00; No housekeeping; Blackout"></label>
+      <div class="field-label mt12">Occupants</div>
+      <div class="chips">${trip.people.map((p) => `<label class="chip chip-btn"><input type="checkbox" name="occ" value="${esc(p.id)}" ${(r.occ || []).includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') || '<span class="sub">Add people first.</span>'}</div>
+      <div class="btn-row mt16">${isNew ? '' : `<button class="btn btn-ghost" data-act="del" style="color:var(--red)">${icon('trash', 14)} Delete</button>`}<button class="btn btn-primary" data-act="save">Save</button></div>`);
+    body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'del') { trip.rooms.splice(i, 1); save(); NA.closeSheet(); renderAll(); NA.toast('Room line removed'); return; }
+      const g = (n) => body.querySelector(`[name="${n}"]`).value.trim();
+      const occ = [...body.querySelectorAll('[name="occ"]:checked')].map((x) => x.value);
+      // a person sits in one room line at a time
+      trip.rooms.forEach((x, j) => { if (j !== i) x.occ = (x.occ || []).filter((id) => !occ.includes(id)); });
+      const next = { ...r, label: g('label') || r.label, hotel_room_number: g('num'), bed: g('bed'), billing: g('billing'), req: g('req').split(';').map((s) => s.trim()).filter(Boolean), occ };
+      if (isNew) trip.rooms.push(next); else trip.rooms[i] = next;
+      trip.room_count = trip.rooms.length;
+      save(); NA.closeSheet(); renderAll(); NA.toast(`Room line ${next.label} saved`);
+    });
+  }
+  function editPerson(i) {
+    const isNew = i == null;
+    const p = isNew ? { id: Store.uid('p'), party_number: `P${String(trip.people.length + 1).padStart(2, '0')}`, name: '', role: '', group: 'Crew', bags: 1 } : trip.people[i];
+    const body = NA.openSheet(isNew ? 'Add guest' : p.name, `
+      <label class="field"><span>Name *</span><input class="input" name="name" value="${esc(p.name)}"></label>
+      <div class="grid2"><label class="field"><span>Role</span><input class="input" name="role" value="${esc(p.role || '')}"></label>
+      <label class="field"><span>Group</span><input class="input" name="group" list="groups" value="${esc(p.group || '')}"></label>
+      <label class="field"><span>Party #</span><input class="input" name="party" value="${esc(p.party_number || '')}"></label>
+      <label class="field"><span>Bags</span><input class="input" name="bags" type="number" min="0" max="20" value="${+p.bags || 0}"></label></div>
+      <datalist id="groups"><option>Crew</option><option>Artist</option><option>Drivers</option><option>Production</option><option>Cast</option><option>Staff</option></datalist>
+      <div class="btn-row mt16">${isNew ? '' : `<button class="btn btn-ghost" data-act="del" style="color:var(--red)">${icon('trash', 14)} Remove</button>`}<button class="btn btn-primary" data-act="save">Save</button></div>`);
+    body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'del') {
+        trip.people.splice(i, 1); trip.rooms.forEach((r) => { r.occ = (r.occ || []).filter((id) => id !== p.id); });
+        save(); NA.closeSheet(); renderAll(); NA.toast('Guest removed'); return;
+      }
+      const g = (n) => body.querySelector(`[name="${n}"]`).value.trim();
+      if (!g('name')) { NA.toast('Name is required'); return; }
+      const next = { ...p, name: g('name'), role: g('role'), group: g('group'), party_number: g('party'), bags: Math.max(0, parseInt(g('bags'), 10) || 0) };
+      if (isNew) trip.people.push(next); else trip.people[i] = next;
+      trip.party_size = trip.people.length;
+      save(); NA.closeSheet(); renderAll(); NA.toast(`${next.name} saved${isNew ? ': assign a room line next' : ''}`);
+    });
+  }
+  document.getElementById('editFolio').addEventListener('click', () => {
+    const F = trip.folio;
+    const body = NA.openSheet('Folio rules', `
+      <label class="field"><span>Master account</span><input class="input" name="master" value="${esc(F.master || '')}"></label>
+      <label class="field"><span>Master covers (separate with ;)</span><input class="input" name="covers" value="${esc((F.covers || []).join('; '))}" placeholder="Room; Tax; Bus parking"></label>
+      <label class="field"><span>Incidentals</span><input class="input" name="incidentals" value="${esc(F.incidentals || '')}" placeholder="Guest card at check-in"></label>
+      <div class="grid2"><label class="field"><span>Confirmation #</span><input class="input" name="confirmation" value="${esc(F.confirmation || '')}"></label>
+      <label class="field"><span>Cutoff date</span><input class="input" name="cutoff" value="${esc(F.cutoff || '')}"></label></div>
+      <label class="field"><span>Notes</span><input class="input" name="notes" value="${esc(F.notes || '')}"></label>
+      <button class="btn btn-primary btn-block mt16" data-act="save">Save folio rules</button>`);
+    body.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-act="save"]')) return;
+      const g = (n) => body.querySelector(`[name="${n}"]`).value.trim();
+      trip.folio = { ...F, master: g('master'), covers: g('covers').split(';').map((s) => s.trim()).filter(Boolean), incidentals: g('incidentals'), confirmation: g('confirmation'), cutoff: g('cutoff'), notes: g('notes') };
+      save(); NA.closeSheet(); renderAll(); NA.toast('Folio rules saved');
+    });
   });
 
+  document.getElementById('rooms').addEventListener('click', (e) => { const b = e.target.closest('[data-room]'); if (b) editRoom(+b.dataset.room); });
+  document.getElementById('people').addEventListener('click', (e) => { const b = e.target.closest('[data-person]'); if (b) editPerson(+b.dataset.person); });
+  document.getElementById('addRoom').addEventListener('click', () => editRoom(null));
+  document.getElementById('addPerson').addEventListener('click', () => editPerson(null));
+  document.getElementById('baglist').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-code]'); if (!b) return;
+    const c = b.dataset.code;
+    trip.bag_delivered = trip.bag_delivered.includes(c) ? trip.bag_delivered.filter((x) => x !== c) : [...trip.bag_delivered, c];
+    save(); renderBags();
+  });
   document.getElementById('seg').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tab]'); if (!b) return;
     document.querySelectorAll('#seg button').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
-    ['rooms', 'tags', 'bags'].forEach((t) => document.getElementById('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+    ['rooms', 'people', 'tags', 'bags'].forEach((t) => document.getElementById('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
   });
 
+  /* ---------- exports ---------- */
+  const slugName = () => EX.slug(trip.name) + (trip.sample_flags.people ? '-SAMPLE' : '');
   document.getElementById('exportBtn').addEventListener('click', () => {
-    const q = (c) => `"${String(c).replace(/"/g, '""')}"`;
-    const lines = [
-      ['SAMPLE DATA: Nomadic AI rooming list export'], ['Hotel', S.hotel + ' (sample)'], ['Stay', S.nights], ['Confirmation', S.confirmation],
-      ['Master account', S.folio.master], ['Master covers', S.folio.covers.join('; ')], ['Incidentals', S.folio.incidentals], [],
-      ['room_line', 'party_number', 'guest', 'role', 'bed', 'requests', 'billing'],
-      ...S.rooms.flatMap((r) => r.occ.map((id) => [r.label, P(id).party_number, P(id).name, P(id).role, r.bed, r.req.join('; '), r.billing])), [],
-      ['bag_tag', 'guest', 'room_line', 'hotel_room_number', 'status'],
-      ...tags.map(({ p, n, room }) => [`${p.party_number}-${n}`, p.name, room, '', delivered.has(`${p.party_number}-${n}`) ? 'delivered_to_room' : 'listed_to_hotel']),
-    ];
-    NA.download('rooming-list-SAMPLE.csv', lines.map((r) => r.map(q).join(',')).join('\n'));
-    NA.toast('Rooming list exported (sample CSV)');
+    NA.download(`${slugName()}-rooming-bag-tags.csv`, EX.roomingCsv(trip, { includeParty: document.getElementById('optParty').checked, includeBags: document.getElementById('optBags').checked }));
+    NA.toast('Rooming & Bag-Tag CSV downloaded');
+  });
+  document.getElementById('bagBtn').addEventListener('click', () => {
+    NA.download(`${slugName()}-hotel-bag-list.csv`, EX.bagListCsv(trip, { dayId: day && day.selected_hotel_id ? day.id : null }));
+    NA.toast('Hotel Bag List CSV downloaded');
+  });
+  document.getElementById('templateBtn').addEventListener('click', () => { NA.download('nomadic-rooming-template.csv', EX.roomingTemplateCsv()); NA.toast('Blank rooming template downloaded'); });
+  document.getElementById('importBtn').addEventListener('click', () => {
+    const body = NA.openSheet('Import rooming CSV', `
+      <p class="sub">Use the blank template (columns: ${EX.TEMPLATE_COLS.join(', ')}). Importing <b style="color:var(--off-white);font-weight:500">replaces</b> the current people and room lines.</p>
+      <textarea class="textarea mt12" id="rcsv" placeholder="room_line,guest_name,role,group,party_number,bags,bed,requests,billing"></textarea>
+      <label class="btn btn-sm btn-ghost file-btn mt12">Upload file<input type="file" id="rfile" accept=".csv,.tsv,.txt,text/csv"></label>
+      <button class="btn btn-primary btn-block mt12" data-act="import">Import and replace</button>`);
+    body.querySelector('#rfile').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) body.querySelector('#rcsv').value = await NA.readFile(f); });
+    body.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-act="import"]')) return;
+      try {
+        const r = EX.importRoomingCsv(body.querySelector('#rcsv').value);
+        trip.people = r.people; trip.rooms = r.rooms; trip.bag_delivered = [];
+        trip.sample_flags.people = false; trip.sample_flags.rooming = false;
+        trip.party_size = r.people.length; trip.room_count = r.rooms.length;
+        save(); NA.closeSheet(); renderAll(); NA.toast(`Imported ${r.people.length} people in ${r.rooms.length} room lines`);
+      } catch (err) { NA.toast(err.message); }
+    });
   });
 
+  renderAll();
   NA.footer();
 })();
 </script>
