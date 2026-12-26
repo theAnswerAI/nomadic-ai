@@ -81,10 +81,34 @@ interface SeedHotel {
 const numOrNull = (x: unknown): number | null => (typeof x === 'number' && isFinite(x) ? x : null);
 
 let client: Client | null = null;
+let warnedEphemeral = false;
 let ready: Promise<Client> | null = null;
 
+/**
+ * Pick the database URL.
+ * - A remote Turso/libSQL URL in DATABASE_URL is always used as-is.
+ * - On Vercel the filesystem is read-only except /tmp, so when DATABASE_URL is unset
+ *   (or points at a local file) fall back to a writable /tmp SQLite file. That file is
+ *   per serverless instance and temporary: preview data resets on cold starts.
+ * - Locally, default to file:./data/nomadic.db.
+ */
+export function resolveDatabaseUrl(): { url: string; ephemeral: boolean } {
+  const configured = (process.env.DATABASE_URL || '').trim();
+  const onVercel = !!process.env.VERCEL;
+  if (configured && !configured.startsWith('file:')) return { url: configured, ephemeral: false };
+  if (onVercel) {
+    if (configured.startsWith('file:/tmp/')) return { url: configured, ephemeral: true };
+    return { url: 'file:/tmp/nomadic-preview.db', ephemeral: true };
+  }
+  return { url: configured || 'file:./data/nomadic.db', ephemeral: false };
+}
+
 function makeClient(): Client {
-  const url = process.env.DATABASE_URL || 'file:./data/nomadic.db';
+  const { url, ephemeral } = resolveDatabaseUrl();
+  if (ephemeral && !warnedEphemeral) {
+    warnedEphemeral = true;
+    console.warn('[nomadic] No remote DATABASE_URL on Vercel; using temporary SQLite at ' + url + '. Preview data resets on cold starts.');
+  }
   if (url.startsWith('file:')) {
     const file = url.slice('file:'.length);
     const dir = path.dirname(path.resolve(file));

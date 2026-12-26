@@ -1,4 +1,4 @@
-import { getDb } from '@/lib/db';
+import { getDb, resolveDatabaseUrl } from '@/lib/db';
 import { json } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -10,7 +10,7 @@ export async function GET() {
     const [v, h] = await Promise.all([db.execute('SELECT COUNT(*) AS n FROM venues'), db.execute('SELECT COUNT(*) AS n FROM hotels')]);
     return json({
       ok: true, version: '0.4.0',
-      db: { venues: Number(v.rows[0].n), hotels: Number(h.rows[0].n) },
+      db: { venues: Number(v.rows[0].n), hotels: Number(h.rows[0].n), temporary: resolveDatabaseUrl().ephemeral },
       providers: {
         google_maps: !!process.env.GOOGLE_MAPS_API_KEY,
         anthropic: !!process.env.ANTHROPIC_API_KEY,

@@ -10,7 +10,31 @@ const SESSION_TTL_S = 60 * 60 * 24 * 30; // 30 days
 export const DEMO_EMAIL = 'demo@nomadic.ai';
 export const DEMO_PASSWORD = 'nomadic-demo';
 
-const secret = () => process.env.SESSION_SECRET || 'nomadic-ai-dev-session-secret-change-in-prod';
+const DEV_FALLBACK_SECRET = 'nomadic-ai-dev-session-secret-change-in-prod';
+let previewSecret: string | null = null;
+
+/**
+ * Session signing secret. SESSION_SECRET wins. On a Vercel preview without SESSION_SECRET,
+ * derive a secret that is stable for this deployment (same across serverless instances)
+ * but changes on the next deploy, and warn. Never throws, so a missing secret can't crash a preview.
+ */
+function secret(): string {
+  const configured = process.env.SESSION_SECRET;
+  if (configured) return configured;
+  const isPreview = process.env.VERCEL_ENV === 'preview' || (!!process.env.VERCEL && process.env.VERCEL_ENV !== 'production');
+  if (isPreview) {
+    if (!previewSecret) {
+      const basis = [process.env.VERCEL_DEPLOYMENT_ID, process.env.VERCEL_GIT_COMMIT_SHA, process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]
+        .filter(Boolean).join(':');
+      previewSecret = basis
+        ? crypto.createHash('sha256').update(`nomadic-ai-preview:${basis}`).digest('hex')
+        : crypto.randomBytes(32).toString('hex');
+      console.warn('[nomadic] SESSION_SECRET is not set; using a generated per-deploy preview secret. Set SESSION_SECRET for stable sessions.');
+    }
+    return previewSecret;
+  }
+  return DEV_FALLBACK_SECRET;
+}
 
 /* ---------- passwords ---------- */
 export function hashPassword(password: string): string {

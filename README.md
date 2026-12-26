@@ -52,7 +52,9 @@ With neither LLM key set, the itinerary builder runs in preview mode and the UI 
 3. Under Project → Settings → Environment Variables, add `DATABASE_URL`, `DATABASE_AUTH_TOKEN` and `SESSION_SECRET`, plus any optional keys.
 4. Deploy. The schema and seed run automatically on the first request and are safe to re-run. Check `https://<your-app>.vercel.app/api/health`: it should show `venues: 13, hotels: 39`.
 
-Note: Vercel's filesystem is read-only and ephemeral, so a `file:` database won't persist there. Always use Turso in production. `@libsql/client` is already marked as a server-external package in `next.config.ts`.
+Note: Vercel's filesystem is read-only and ephemeral, so a `file:` database won't persist there. Always use Turso in production.
+
+**Preview deployments without Turso.** `vercel.json` pins the framework to Next.js (the Vercel project was originally set up for the static mockup). When a preview runs on Vercel without a remote `DATABASE_URL`, the app uses a temporary SQLite file at `/tmp/nomadic-preview.db`, seeded with the venues and hotels on cold start. **Preview data is temporary**: accounts, tours and edits live only on that serverless instance and reset whenever it cold-starts or a new deployment goes out, and `/api/health` reports `db.temporary: true` in that mode. If `SESSION_SECRET` is unset on a preview, the app signs sessions with a generated secret that is stable for that deployment and logs a warning. For lasting data, add `DATABASE_URL`, `DATABASE_AUTH_TOKEN` and `SESSION_SECRET` in the Vercel project settings. `@libsql/client` is already marked as a server-external package in `next.config.ts`.
 
 ### Tests and checks
 
